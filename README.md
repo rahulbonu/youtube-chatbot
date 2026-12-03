@@ -25,6 +25,8 @@ It asks for your own free Groq and Gemini keys on first use — the
 - [How it works, in plain English](#how-it-works-in-plain-english)
 - [The three AI services, and what each one does](#the-three-ai-services-and-what-each-one-does)
 - [Bring your own API keys](#bring-your-own-api-keys)
+- [How the pieces fit together](#how-the-pieces-fit-together)
+- [Privacy and your keys](#privacy-and-your-keys)
 - [Does it actually work? (measuring it)](#does-it-actually-work-measuring-it)
 - [Run it on your computer](#run-it-on-your-computer)
 - [Settings](#settings)
@@ -184,6 +186,86 @@ in server request logs.
 **For whoever deploys this:** set `ALLOW_SERVER_KEYS=false` and visitors must
 bring their own. Leave it `true` (the default) and anyone without keys falls
 back to yours, under the usage limits.
+
+---
+
+## How the pieces fit together
+
+Nothing runs on the author's computer. The frontend is static files on a CDN,
+the backend is a separate server, and the two only ever meet in your browser.
+
+```mermaid
+flowchart TB
+    subgraph browser["Your browser"]
+        UI["index.html · app.css · script.js"]
+        LS[("localStorage<br/>your API keys")]
+    end
+
+    subgraph netlify["Netlify · static hosting"]
+        CDN["serves the 3 frontend files<br/>no build step, no server code"]
+    end
+
+    subgraph render["Render · FastAPI backend"]
+        API["main.py<br/>routes, CORS, usage limits"]
+        ENG["youtube_chatbot.py<br/>chunking · hybrid search · prompts"]
+        DISK[("video_data/<br/>transcript + embeddings<br/>cleared on restart")]
+    end
+
+    YT["YouTube<br/>captions, title, duration"]
+    GEM["Google Gemini<br/>embeddings · reads videos<br/>without captions"]
+    GRQ["Groq<br/>writes answers<br/>and summaries"]
+
+    UI -->|"1 · paste a link"| CDN
+    LS -.->|"keys as X-Groq-Key /<br/>X-Gemini-Key headers"| API
+    UI -->|"2 · HTTPS request"| API
+    API --> ENG
+    ENG <--> DISK
+    ENG -->|"3 · fetch transcript"| YT
+    ENG -->|"4 · turn text into numbers"| GEM
+    ENG -->|"5 · answer from<br/>retrieved passages only"| GRQ
+    API -->|"6 · answer + timestamps"| UI
+```
+
+**Reading it:** your keys never touch Netlify, and they are never stored on
+Render — they ride along with each request and are used immediately. The
+backend talks to Groq and Gemini **using your key**, which is why your usage is
+never queued behind anyone else's.
+
+---
+
+## Privacy and your keys
+
+A public site that asks for API keys deserves a straight answer about what
+happens to them.
+
+| Question | Answer |
+|---|---|
+| Where are my keys stored? | In your browser's `localStorage`, on your own device |
+| Does the server save them? | No — never written to disk, never logged |
+| How are they transmitted? | As HTTP headers over HTTPS, not in the request body, so they can't land in server request logs |
+| Can other visitors see them? | No — each request carries only its own sender's keys |
+| Does the site have keys of its own? | No. `/health` reports `"groq_configured": false` and `"gemini_configured": false` |
+| What if I use a shared computer? | Press **Clear keys** on the API Keys tab when you're done |
+
+**The backend only answers one website.** `ALLOWED_ORIGINS` names the live
+frontend, and every other origin is refused. You can check this yourself:
+
+```bash
+# from the real site -> 200, with an access-control-allow-origin header
+curl -I -X OPTIONS https://youtube-chatbot-iqet.onrender.com/api/validate-keys \
+  -H "Origin: https://rahul-youtube-chatbot.netlify.app" \
+  -H "Access-Control-Request-Method: POST"
+
+# from anywhere else -> 400, no such header
+curl -I -X OPTIONS https://youtube-chatbot-iqet.onrender.com/api/validate-keys \
+  -H "Origin: https://example.com" \
+  -H "Access-Control-Request-Method: POST"
+```
+
+**What is stored:** processed transcripts and their embeddings, in
+`video_data/` on the server, keyed by YouTube video ID. No accounts, no
+identities, nothing tying a video to the person who loaded it. Your chat
+history and recently-viewed list live in your browser, not on the server.
 
 ---
 

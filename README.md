@@ -7,6 +7,13 @@ Instead of scrubbing through a two-hour lecture looking for the bit about
 chronotypes, you ask *"what's a chronotype?"* and get an answer plus
 `▶ 13:32`. Click it, and the player is there.
 
+### ▶ Try it: **https://rahul-youtube-chatbot.netlify.app**
+
+It asks for your own free Groq and Gemini keys on first use — the
+[API Keys](#bring-your-own-api-keys) tab links to both and explains why.
+The first request of the day can take a minute while the free backend
+wakes up.
+
 ---
 
 ## Contents
@@ -350,13 +357,56 @@ take minutes and a normal HTTP request would time out.
 
 ## Deployment
 
-**Backend (Render):** build `pip install -r requirements.txt`, start
-`uvicorn main:app --host 0.0.0.0 --port $PORT`, then add the environment
-variables. Set `ALLOW_SERVER_KEYS=false` so visitors use their own keys.
+Live at **https://rahul-youtube-chatbot.netlify.app** — backend on Render,
+frontend on Netlify, both free tiers.
 
-**Frontend (Netlify):** connect the repo, publish directory `frontend`. Update
-the backend URL in `frontend/script.js` and add your Netlify URL to the CORS
-list in `main.py`.
+The two halves are deployed separately and each needs the other's address,
+so the order matters.
+
+**1. Backend (Render).** New Web Service from this repo:
+
+| Setting | Value |
+|---|---|
+| Build command | `pip install -r requirements.txt` |
+| Start command | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
+
+`$PORT` is literal — Render assigns the port and passes it in. Then add:
+
+| Variable | Value |
+|---|---|
+| `ALLOW_SERVER_KEYS` | `false` — so visitors spend their own quota, not yours |
+| `PYTHON_VERSION` | `3.12.8` |
+
+Do **not** put your own Groq or Gemini keys here; that defeats the
+bring-your-own-key design. Check it worked by opening `/health` and
+confirming `"allow_server_keys": false`.
+
+**2. Frontend (Netlify).** Import the repo. Leave the build command and
+publish directory blank — `netlify.toml` sets them. It also sets
+`base = "frontend"`, which stops Netlify finding `requirements.txt` at the
+repository root and trying to install the backend's Python packages onto a
+static host. Without it the build fails at "Install dependencies".
+
+Set `BACKEND_URL` at the top of `frontend/script.js` to your Render address
+and push.
+
+**3. Introduce them.** Back on Render, add:
+
+| Variable | Value |
+|---|---|
+| `ALLOWED_ORIGINS` | your Netlify address, e.g. `https://my-site.netlify.app` |
+
+`https://`, no trailing slash, exact match. Until this is set the site loads
+but every request fails — that is the browser blocking it, not a bug in the
+code. Verify with:
+
+```bash
+curl -I -X OPTIONS https://your-backend.onrender.com/api/validate-keys \
+  -H "Origin: https://your-site.netlify.app" \
+  -H "Access-Control-Request-Method: POST"
+```
+
+A `200` with an `access-control-allow-origin` header means you are connected.
 
 ---
 

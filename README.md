@@ -11,8 +11,11 @@ chronotypes, you ask *"what's a chronotype?"* and get an answer plus
 
 It asks for your own free Groq and Gemini keys on first use — the
 [API Keys](#bring-your-own-api-keys) tab links to both and explains why.
-The first request of the day can take a minute while the free backend
-wakes up.
+
+> **⏳ The first load can take up to a minute.** The backend runs on a free
+> tier that sleeps after 15 minutes of no traffic, so the first request has
+> to wake it up. It isn't broken — give it a minute. Everything after that
+> is fast until it goes back to sleep.
 
 ---
 

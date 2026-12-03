@@ -1,182 +1,387 @@
-# YouTube AI Chatbot (RAG)
+# YouTube Chatbot
 
-Paste a YouTube link and chat with the video. The chatbot answers your doubts using the
-video's own content and tells you **when** a topic was discussed. Click the timestamp
-and the player jumps to that moment.
+**Paste a YouTube link. Ask the video questions. Get answers with the exact
+moment each thing was said — click the time and the video jumps there.**
 
-**Live demo:** https://myyoutube-chatbot.netlify.app
-*(First load can take up to a minute - the backend runs on a free server that sleeps.)*
+Instead of scrubbing through a two-hour lecture looking for the bit about
+chronotypes, you ask *"what's a chronotype?"* and get an answer plus
+`▶ 13:32`. Click it, and the player is there.
 
-## Features
+---
 
-- **Bring your own API keys** - each visitor adds their own free Groq and
-  Gemini keys in the app, so nobody waits behind anyone else's quota
-- **Link only** - no transcript copy-paste
-- **Chat with the video** (RAG) with follow-up questions that remember the conversation
-- **Clickable timestamps** `▶ 05:32` in answers and in the summary
-- **AI summary** with main topics, key points and important terms
-- **English, Hindi and Hinglish** answers
-- **Works for long videos** - read in 20-minute parts to stay inside token limits
-- **Background loading** with live status, so long videos never time out
-- **Usage limits** per visitor to protect free API quotas
+## Contents
 
-## How it works
+- [What problem does this solve?](#what-problem-does-this-solve)
+- [How it works, in plain English](#how-it-works-in-plain-english)
+- [The three AI services, and what each one does](#the-three-ai-services-and-what-each-one-does)
+- [Bring your own API keys](#bring-your-own-api-keys)
+- [Does it actually work? (measuring it)](#does-it-actually-work-measuring-it)
+- [Run it on your computer](#run-it-on-your-computer)
+- [Settings](#settings)
+- [What the files do](#what-the-files-do)
+- [API](#api)
+- [Deployment](#deployment)
+- [Known limits](#known-limits)
 
-**Getting the video text (automatic, in this order):**
+---
 
-1. YouTube captions (free)
-2. Supadata API (works when YouTube blocks the server)
-3. Gemini watches the video directly from its link
+## What problem does this solve?
 
-Then: text is split into chunks with timestamps, embedded with Gemini embeddings, and the
-most relevant chunks are sent to a Groq LLM together with the recent chat history.
+Long videos are hard to search. YouTube's own search finds *videos*, not
+*moments inside a video*. If a 90-minute podcast mentions one thing you care
+about, finding it means dragging the scrubber around and guessing.
 
-**Why a 3-step pipeline?** YouTube blocks most cloud servers, so captions often fail on
-hosting platforms.
+This app reads the whole video once, then lets you ask questions about it in
+plain language. Every answer tells you **when** it was said.
 
-**Why API-based embeddings?** The first version used a local embedding model, FAISS, OpenCV
-and OCR. They did not fit in a 512 MB free instance, so they were replaced with
-lightweight API-based components.
+**What makes it different from pasting a transcript into ChatGPT:**
 
-## Tech stack
+- You only give it a link. No copying, no downloading.
+- It handles videos far too long to paste anywhere.
+- Answers come with working timestamps, verified against the transcript.
+- It tells you when the video *doesn't* answer your question, instead of
+  making something up.
 
-| Part | Technology |
-|---|---|
-| Frontend | HTML, CSS, JavaScript, YouTube IFrame Player API |
-| Backend | Python, FastAPI, Uvicorn, Pydantic |
-| LLM | Groq (`gpt-oss-20b`) via LangChain |
-| Video understanding + embeddings | Google Gemini API |
-| Transcripts | `youtube-transcript-api`, Supadata API |
-| Retrieval | NumPy cosine similarity (keyword search as backup) |
-| Hosting | Netlify (frontend), Render (backend), GitHub auto-deploy |
+---
 
-## Project structure
+## How it works, in plain English
 
-```
-.
-├── main.py               # FastAPI app, routes, usage limits
-├── youtube_chatbot.py    # Transcript pipeline, chunking, embeddings, chat, summary
-├── requirements.txt
-├── .env.example           # copy to .env and fill in
-└── frontend/
-    ├── index.html
-    ├── script.js
-    └── style.css
-```
+The technique is called **RAG** — Retrieval-Augmented Generation. The name is
+intimidating; the idea is not.
 
-## Run locally
+> **The analogy.** Think of the index at the back of a textbook. You don't
+> read all 900 pages to answer a question — you look up the term, flip to the
+> three pages listed, and read those. RAG is the same trick: build an index of
+> the video, look up the question, and hand only the relevant passages to the
+> AI.
 
-```bash
-git clone https://github.com/<vivekkumar-code>/youtube-chatbot.git
-cd youtube-chatbot
+Why bother? Because AI models can only read so much at once, and because an AI
+given the *right three paragraphs* answers accurately, while an AI given
+*everything* gets vague, and an AI given *nothing* invents things.
 
-python -m venv .venv
-# Windows: .venv\Scripts\activate      Mac/Linux: source .venv/bin/activate
-pip install -r requirements.txt
+### What happens when you paste a link
 
-cp .env.example .env        # then fill in your keys
-uvicorn main:app --reload --port 8000
-```
+**1. Get the words out of the video.**
+The app needs a transcript. It tries three sources in order, because the first
+two often fail:
 
-Open `frontend/index.html` with VS Code **Live Server** (`http://127.0.0.1:5500`).
-`script.js` automatically uses `http://127.0.0.1:8000` when running locally.
-
-## Environment variables
-
-| Variable | Required | Purpose |
+| Try | Source | Why it might fail |
 |---|---|---|
-| `ALLOW_SERVER_KEYS` | Optional | `true` (default) lets visitors without keys fall back to the keys below. Set `false` in production so everyone brings their own |
-| `GROQ_API_KEY` | Only if `ALLOW_SERVER_KEYS=true` | Chat answers and summaries |
-| `GEMINI_API_KEY` | Only if `ALLOW_SERVER_KEYS=true` | Video reading (fallback) and embeddings |
-| `SUPADATA_API_KEY` | Optional | Captions when YouTube blocks the server |
-| `YOUTUBE_API_KEY` | Optional | Title, channel and video length |
-| `GROQ_MODEL` | Optional | Groq model name (default set in code) |
-| `GEMINI_MODEL` | Optional | Gemini model name (default set in code) |
-| `GEMINI_FALLBACK_MODEL` | Optional | Second Gemini model if the first keeps failing |
-| `LIMIT_VIDEOS_PER_DAY` | Optional | New videos per visitor per day (default 5) |
-| `LIMIT_CHATS_PER_HOUR` | Optional | Questions per visitor per hour (default 30) |
-| `LIMIT_SUMMARIES_PER_HOUR` | Optional | Summaries per visitor per hour (default 10) |
-| `GLOBAL_VIDEOS_PER_DAY` | Optional | New videos per day for the whole site (default 30) |
+| 1 | YouTube's own captions | YouTube blocks requests from cloud servers |
+| 2 | Supadata (a transcript service) | Needs a paid key; skipped if absent |
+| 3 | Gemini watches the video itself | Slow and uses lots of quota, but always works |
 
-Set `0` on any limit to switch it off. Limits are skipped for visitors who bring
-their own keys, because those requests spend their own quota.
-**Never commit your `.env` file.**
+Step 3 is the safety net — Gemini can literally watch a video and describe
+what's said and shown, including text on slides that captions never capture.
+
+**2. Cut it into pieces.**
+The transcript is split into chunks of roughly 900 characters, each stamped
+with the time it was spoken — that's where the clickable timestamps come from.
+A two-hour video becomes about 266 chunks.
+
+**3. Turn each piece into numbers.**
+This is the part that sounds strange. Each chunk is sent to Google's embedding
+model, which returns a list of **3,072 numbers** describing its *meaning*.
+
+> **Why numbers?** Computers can't compare meanings, but they can compare
+> numbers. Two chunks about the same topic end up with similar numbers, even if
+> they share no words. "The brain needs rest" and "sleep restores cognition"
+> look nothing alike as text, but land close together as numbers.
+
+**4. Answer your question.**
+Your question gets converted into its own 3,072 numbers. The app finds the
+chunks whose numbers are closest, and sends just those — usually 6 — to the
+chat model, along with your recent messages so follow-ups make sense.
+
+The model is told, firmly, to answer only from what it was given, and never to
+invent a timestamp.
+
+### Three things that aren't obvious
+
+**It combines two kinds of search.** Meaning-based search is great at
+paraphrases but bad at exact terms — ask about a specific name and it may drift
+to "similar-sounding" passages. So the app also does plain keyword matching and
+blends the two scores, 70% meaning and 30% keywords. [Measured](eval/RESULTS.md):
+blending beats meaning-alone, and keywords alone collapse completely.
+
+**It knows when to say nothing.** If the best match isn't actually related, the
+app sends one chunk instead of six, so the model can honestly say the video
+doesn't cover it. Without this, an off-topic question gets six irrelevant
+passages and a confident wrong answer.
+
+**"Summarise the video" is handled differently.** No amount of searching
+answers *"what are the main themes?"* — every part of the video is relevant.
+Those questions skip search entirely and use the full summary plus excerpts
+spread across the whole thing.
+
+---
+
+## The three AI services, and what each one does
+
+The app has no AI of its own. It calls out to three companies, each doing a
+different job.
+
+| Service | Job here | Think of it as |
+|---|---|---|
+| **Google Gemini** | turns text into numbers; watches videos with no captions | the librarian who files everything |
+| **Groq** | writes the actual answers and summaries | the person who explains it to you |
+| **YouTube Data API** | title, channel, duration, language | the label on the box |
+
+**Google Gemini** is Google's AI, the one behind the Gemini app. It has two
+jobs here: converting chunks into those 3,072 numbers, and — when a video has
+no captions at all — watching the video and writing down what happens.
+
+**Groq** is a different kind of company. It doesn't make AI models; it builds
+*chips designed to run them very fast*, and rents access. The model running on
+them here is `gpt-oss-20b`, an open-weight model. Speed matters because this is
+the part you sit and wait for.
+
+> Groq-with-a-Q is this chip company. Grok-with-a-K is Elon Musk's chatbot.
+> Unrelated companies, confusingly similar names.
+
+**YouTube Data API** just fetches facts about the video. It sounds skippable,
+but without it the app can't know how long a video is — and that breaks
+long-video handling, because the code can no longer tell when to process a
+video in parts.
+
+---
 
 ## Bring your own API keys
 
-The **API Keys** tab lets each visitor paste their own Groq and Gemini keys, with
-links to where both are free. Keys are checked with one live call before they are
-accepted, then kept in that browser's `localStorage` and sent with each request as
-the `X-Groq-Key` and `X-Gemini-Key` headers. The server uses them for that one
-request and never stores, logs or caches them.
+Most demo apps ship with the developer's own API keys. Ten people use it, the
+free quota runs out, and the demo is dead for everyone.
 
-Headers are used rather than the request body so the keys stay out of request-body
-logs, and so the same mechanism covers both GET and POST routes.
+This one asks each visitor for **their own free keys**, entered in the app's
+**API Keys** tab. Your usage is yours; nobody queues behind anyone else.
 
-Set `ALLOW_SERVER_KEYS=false` on your deployment to require this. With it left on,
-visitors who add no keys fall back to the keys in `.env` under the usage limits.
+**How to get them (both free):**
+
+| Key | Where | What it powers |
+|---|---|---|
+| Groq | [console.groq.com/keys](https://console.groq.com/keys) | writing answers and summaries |
+| Gemini | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | search, and reading videos without captions |
+
+Paste them in, click **Test & Save** — each key is checked with one real call
+before it's accepted, so a typo shows up immediately rather than three minutes
+into loading a video.
+
+**Where your keys go.** They're stored in your browser only, and sent with each
+request as HTTP headers so the server can call Groq and Gemini on your behalf.
+The server never writes them to disk, never logs them, and never shares them.
+Headers are used rather than the request body specifically so keys can't end up
+in server request logs.
+
+**For whoever deploys this:** set `ALLOW_SERVER_KEYS=false` and visitors must
+bring their own. Leave it `true` (the default) and anyone without keys falls
+back to yours, under the usage limits.
+
+---
+
+## Does it actually work? (measuring it)
+
+Most RAG projects claim they work. This one measures it, in [`eval/`](eval/).
+
+**The problem with "it seems fine":** you change a setting, answers feel
+better, you keep the change. But "feels better" is unfalsifiable, and RAG fails
+in two different ways — either the right passage never reached the AI, or it
+did and the AI still botched it. Those need fixing differently, so they need
+measuring separately.
+
+**How the test is built.** The app takes passages from a video and asks the AI
+to write a question that each passage answers. Because we know which passage
+each question came from, **we automatically know the right answer** — no human
+labelling. 50 questions in minutes.
+
+One trap: if the generated question reuses the passage's own words, finding it
+is trivial and the test proves nothing. The prompt insists on rephrasing. (The
+first version of this harness scored 100% on everything and was worthless.)
+
+**What gets measured:**
+
+- Did the right passage reach the AI?
+- How highly did it rank?
+- How much irrelevant text came with it?
+- For questions the video *can't* answer, how little does it send?
+- Does every timestamp in the answer really exist in the source?
+
+**Results so far** — 50 questions across a 2h52m video and a 17-minute one:
+
+| | Before tuning | After |
+|---|---|---|
+| Right passage reached the AI | 100% | 100% |
+| Irrelevant text on off-topic questions | 6.2 chunks | **2.9 chunks** |
+| Questions needing two separate passages | 30% | **80%** |
+| Whole-video questions reaching the whole video | 14% | **100%** |
+| Timestamps that were real, not invented | — | **32 / 32** |
+
+Every run is appended to [`eval/RESULTS.md`](eval/RESULTS.md) with a note on
+what changed since the previous one.
+
+**The tuning was not intuition.** A sweep script tries 384 combinations of
+settings and ranks them. It found the hand-picked values ranked **337th of
+384** — and one of them, a threshold set "conservatively", was costing real
+quality. Details in [`eval/README.md`](eval/README.md), including a case where
+the sweep's top answer was *rejected* because the score it optimises couldn't
+see what the setting was actually for.
+
+---
+
+## Run it on your computer
+
+You'll need **Python 3.11 or newer** and the two free API keys above.
+
+Two halves run at once — the Python backend and the web page — so you need
+**two terminal windows**. Both stay running until you stop them with `Ctrl+C`.
+
+### Terminal 1 — the backend
+
+```bash
+git clone https://github.com/rahulbonu/youtube-chatbot.git
+cd youtube-chatbot
+
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+cp .env.example .env               # then open .env and paste your keys
+uvicorn main:app --reload --port 8000
+```
+
+Check it worked: open <http://127.0.0.1:8000/health> — it reports which keys it
+found.
+
+### Terminal 2 — the web page
+
+```bash
+cd youtube-chatbot
+python3 -m http.server 5500 --directory frontend
+```
+
+Then open **<http://127.0.0.1:5500>**.
+
+### Three things that will trip you up
+
+- **Port 5500 is not optional.** The backend only trusts ports 5500 and 5501
+  (a browser security rule called CORS). On any other port the page loads but
+  nothing works.
+- **Don't double-click `index.html`.** That opens a `file://` address, which is
+  blocked for the same reason. It must be served over HTTP.
+- **Start `uvicorn` from the project folder.** It reads `.env` from wherever
+  you launched it, so starting it elsewhere means your keys are invisible.
+
+---
+
+## Settings
+
+All optional except the keys. Put them in `.env` — never commit that file.
+
+### Keys
+
+| Variable | Purpose |
+|---|---|
+| `GROQ_API_KEY` | Writes answers and summaries |
+| `GEMINI_API_KEY` | Search, and reading videos without captions |
+| `YOUTUBE_API_KEY` | Title, channel, duration, language. Needed for long videos without captions |
+| `SUPADATA_API_KEY` | Transcript fallback for when YouTube blocks your server |
+| `ALLOW_SERVER_KEYS` | `false` forces every visitor to bring their own keys |
+
+### Models
+
+| Variable | Default |
+|---|---|
+| `GROQ_MODEL` | `openai/gpt-oss-20b` |
+| `GEMINI_MODEL` | `gemini-3.8-flash` |
+| `EMBED_MODEL` | `gemini-embedding-001` |
+| `GEMINI_FALLBACK_MODEL` | unset — a second model to try if the first keeps failing |
+
+### Speed and quota
+
+| Variable | Default | What it does |
+|---|---|---|
+| `GROQ_TOKENS_PER_MINUTE` | `8000` | Matches Groq's free tier. Calls wait for room instead of failing |
+| `SUMMARY_PIECE_CHARS` | `20000` | Transcript per summary call. Under ~20 min needs only one |
+| `LIMIT_VIDEOS_PER_DAY` | `5` | New videos per visitor |
+| `LIMIT_CHATS_PER_HOUR` | `30` | Questions per visitor |
+| `LIMIT_SUMMARIES_PER_HOUR` | `10` | Summaries per visitor |
+| `GLOBAL_VIDEOS_PER_DAY` | `30` | New videos per day, whole site |
+
+Set any limit to `0` to switch it off. Limits are skipped for visitors using
+their own keys — they're spending their own quota, not yours.
+
+---
+
+## What the files do
+
+```
+youtube_chatbot.py    the engine: transcripts, chunking, search, chat, summaries
+main.py               the web layer: URLs, usage limits, API-key handling
+frontend/             the web page (plain HTML/CSS/JS, no framework, no build step)
+eval/                 the test harness that measures retrieval quality
+video_data/           cache of processed videos (created automatically, git-ignored)
+```
+
+**`video_data/`** deserves a word. Processing a video is expensive, so the
+finished work is filed here and reused. Two files per video: a `.json` with the
+transcript and chunks, and a `.npy` holding the grid of numbers. Delete the
+folder and nothing breaks — the app just redoes the work.
+
+The frontend has **no framework and no build step**. Three hand-written files,
+about 2,000 lines. That's why you serve it with a plain file server rather than
+`npm run dev`: there's nothing to compile.
+
+---
 
 ## API
 
 | Method | Route | Purpose |
 |---|---|---|
-| POST | `/api/validate-keys` | Check a visitor's keys before saving them |
-| POST | `/api/load-video` | Start loading a video (returns immediately) |
-| GET | `/api/load-status/{video_id}` | Check loading progress |
-| POST | `/api/chat` | Ask a question about the video |
-| POST | `/api/summary` | Generate the summary |
-| GET | `/health` | Health check and configuration status |
-| GET | `/api/gemini-models` | Models available for your Gemini key |
+| `POST` | `/api/validate-keys` | Check a visitor's keys before saving them |
+| `POST` | `/api/load-video` | Start loading a video (returns immediately) |
+| `GET` | `/api/load-status/{video_id}` | Loading progress |
+| `POST` | `/api/chat` | Ask a question |
+| `POST` | `/api/summary` | Generate the summary |
+| `GET` | `/health` | Health and configuration |
+| `GET` | `/api/gemini-models` | Models available to your Gemini key |
 
-## Evaluation
+Loading returns immediately and you poll for progress, because a long video can
+take minutes and a normal HTTP request would time out.
 
-Retrieval quality is measured rather than guessed. See [eval/README.md](eval/README.md).
-
-```bash
-python eval/generate_dataset.py --per-video 25   # build a test set
-python eval/run_eval.py                          # metrics (free, instant)
-python eval/sweep.py                             # tune the parameters
-```
-
-Questions are generated from transcript chunks, so each one has a known
-correct chunk without manual labelling. The harness imports the production
-scoring functions, so it measures what the app really does.
-
-Every run is recorded in [eval/RESULTS.md](eval/RESULTS.md) with what changed
-since the previous one. Current numbers on 50 questions across a 2h52m video
-and a 17-minute one:
-
-| Metric | Before tuning | After |
-|---|---|---|
-| Hit rate (gold chunk sent) | 100% | 100% |
-| recall@3 | 100% | 100% |
-| MRR | 0.847 | 0.847 |
-| Mean chunks sent | 7.2 | **4.4** |
-| Mean chunks sent, off-topic questions | 6.2 | **2.4** |
-
-Hybrid search was also validated here: blending semantic and keyword scores
-beats pure semantic search (MRR 0.821 to 0.847, recall@3 94% to 100%), while
-pure keyword search collapses to 0.571.
+---
 
 ## Deployment
 
-**Backend (Render):** Build command `pip install -r requirements.txt`, start command
-`uvicorn main:app --host 0.0.0.0 --port $PORT`, then add the environment variables above.
+**Backend (Render):** build `pip install -r requirements.txt`, start
+`uvicorn main:app --host 0.0.0.0 --port $PORT`, then add the environment
+variables. Set `ALLOW_SERVER_KEYS=false` so visitors use their own keys.
 
-**Frontend (Netlify):** Connect the repo and set the publish directory to `frontend`.
-Update the Render URL in `frontend/script.js`, and add your Netlify URL to the CORS list in `main.py`.
+**Frontend (Netlify):** connect the repo, publish directory `frontend`. Update
+the backend URL in `frontend/script.js` and add your Netlify URL to the CORS
+list in `main.py`.
 
-## Limitations
+---
 
-- Runs on free tiers, so the first request after idle can be slow and quotas are limited.
-- Usage limits are kept in memory and reset when the server restarts.
-- Videos without captions need Gemini, and the video must be public.
-- Text shown only on screen (slides, code) is available only when Gemini reads the video.
-- Gemini timestamps can be a few seconds off; caption-based timestamps are exact.
+## Known limits
 
-## Future improvements
+- **Free tiers are slow to wake.** A sleeping backend can take a minute on the
+  first request.
+- **Usage limits live in memory** and reset when the server restarts.
+- **Videos must be public**, and videos without captions need Gemini.
+- **Gemini's timestamps drift** by a few seconds; caption timestamps are exact.
+- **Very long summaries can time out in the browser** even though the backend
+  finishes. Loading has a 30-minute window; summarising does not.
+- **The chat can't see the summary panel.** Ask "explain the third point" and
+  it's guessing, unless the video happens to number its own points.
 
-- Persistent storage for limits and saved videos
-- Streaming answers
-- Export notes as PDF
-- User accounts and chat history
+### Ideas not built yet
+
+Streaming answers · reranking search results · persistent storage for limits
+and history · PDF export · user accounts
+
+---
+
+## Credits
+
+Built on the original [youtube-chatbot](https://github.com/vivekkumar-code/youtube-chatbot)
+project. This fork adds bring-your-own-key support, hybrid search, an
+evaluation harness, rate-limit pacing, and a fix for caption language
+selection.

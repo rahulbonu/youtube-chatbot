@@ -1,0 +1,565 @@
+{
+  "positives": [
+    {
+      "question": "What did the company want the speaker to help them do?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 0,
+      "gold_timestamp": "[00:00]"
+    },
+    {
+      "question": "Why does the speaker say people can't focus?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 1,
+      "gold_timestamp": "[00:25]"
+    },
+    {
+      "question": "What does the speaker promise to give you in a few minutes?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 2,
+      "gold_timestamp": "[01:16]"
+    },
+    {
+      "question": "Why did early iPhones not have notifications?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 3,
+      "gold_timestamp": "[02:09]"
+    },
+    {
+      "question": "What does the speaker advise you to do with news notifications?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 4,
+      "gold_timestamp": "[02:36]"
+    },
+    {
+      "question": "How can I make sure only certain contacts reach me when Do Not Disturb is on?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 5,
+      "gold_timestamp": "[03:02]"
+    },
+    {
+      "question": "What happens if I change my phone to grayscale?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 6,
+      "gold_timestamp": "[03:56]"
+    },
+    {
+      "question": "Why should I put my phone in another room when I need to focus?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 7,
+      "gold_timestamp": "[04:23]"
+    },
+    {
+      "question": "How does having a phone in the room affect my brain test scores?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 8,
+      "gold_timestamp": "[05:15]"
+    },
+    {
+      "question": "Why does checking my phone first thing in the morning waste my attention?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 9,
+      "gold_timestamp": "[05:41]"
+    },
+    {
+      "question": "Why does my brain focus on quick wins instead of important tasks?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 10,
+      "gold_timestamp": "[06:07]"
+    },
+    {
+      "question": "What should I do each morning to stay on track?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 11,
+      "gold_timestamp": "[06:59]"
+    },
+    {
+      "question": "Why should I physically write tasks and then discard them?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 12,
+      "gold_timestamp": "[07:25]"
+    },
+    {
+      "question": "What happens when I try to multitask?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 13,
+      "gold_timestamp": "[08:17]"
+    },
+    {
+      "question": "Why does alternating numbers take longer than writing them straight?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 14,
+      "gold_timestamp": "[08:44]"
+    },
+    {
+      "question": "What should you do first after missing an exit while listening to a podcast?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 15,
+      "gold_timestamp": "[09:11]"
+    },
+    {
+      "question": "How much time do knowledge workers lose each day due to unnecessary switching?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 16,
+      "gold_timestamp": "[10:01]"
+    },
+    {
+      "question": "What is the first step in preparing for a focus sprint?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 17,
+      "gold_timestamp": "[10:29]"
+    },
+    {
+      "question": "How should you break down a large task during a focus sprint?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 18,
+      "gold_timestamp": "[10:56]"
+    },
+    {
+      "question": "What environment setup helps maintain focus during a focus sprint?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 19,
+      "gold_timestamp": "[11:49]"
+    },
+    {
+      "question": "What should you do when an interruptive thought pops up?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 20,
+      "gold_timestamp": "[12:16]"
+    },
+    {
+      "question": "Why should you take a short break after a focus sprint?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 21,
+      "gold_timestamp": "[12:42]"
+    },
+    {
+      "question": "What is a chronotype?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 22,
+      "gold_timestamp": "[13:32]"
+    },
+    {
+      "question": "What does biphasic mean regarding daily energy?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 23,
+      "gold_timestamp": "[13:58]"
+    },
+    {
+      "question": "Why are night owls considered valuable historically?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 24,
+      "gold_timestamp": "[14:25]"
+    },
+    {
+      "question": "What can a preserved brain tell us about a living one?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 0,
+      "gold_timestamp": "[00:00]"
+    },
+    {
+      "question": "What shared brain circuitry drives basic drives like thirst and hunger?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 10,
+      "gold_timestamp": "[06:57]"
+    },
+    {
+      "question": "Why do we need machines to cut brain slices that thin?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 20,
+      "gold_timestamp": "[13:25]"
+    },
+    {
+      "question": "Does a larger brain always mean better abilities?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 30,
+      "gold_timestamp": "[20:27]"
+    },
+    {
+      "question": "How does alcohol affect neurons in the brain?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 40,
+      "gold_timestamp": "[26:36]"
+    },
+    {
+      "question": "Why is blood removed when examining brain tissue?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 50,
+      "gold_timestamp": "[32:42]"
+    },
+    {
+      "question": "Why might researchers avoid using monkeys for some experiments?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 60,
+      "gold_timestamp": "[38:51]"
+    },
+    {
+      "question": "What should you disregard when observing blue cells in a hippocampal slice?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 70,
+      "gold_timestamp": "[45:00]"
+    },
+    {
+      "question": "How does procedural memory differ from explicit memory?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 80,
+      "gold_timestamp": "[51:06]"
+    },
+    {
+      "question": "Why do we remember teachers we liked or disliked more than neutral ones?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 90,
+      "gold_timestamp": "[57:38]"
+    },
+    {
+      "question": "Why is it easier to anticipate actions of people from the same culture?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 100,
+      "gold_timestamp": "[1:04:04]"
+    },
+    {
+      "question": "How does fear influence a person's drive to accomplish difficult tasks?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 110,
+      "gold_timestamp": "[1:10:11]"
+    },
+    {
+      "question": "What technique can help reduce the negative inner voice that doubts success?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 120,
+      "gold_timestamp": "[1:16:41]"
+    },
+    {
+      "question": "Why is fear not a good long-term driver for success?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 130,
+      "gold_timestamp": "[1:22:50]"
+    },
+    {
+      "question": "How do different life experiences affect brain connections even in identical twins?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 140,
+      "gold_timestamp": "[1:28:53]"
+    },
+    {
+      "question": "Why does the speaker say our generation had a simpler social world?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 150,
+      "gold_timestamp": "[1:35:27]"
+    },
+    {
+      "question": "What brain pathway is linked to the struggle of quitting habits?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 160,
+      "gold_timestamp": "[1:41:10]"
+    },
+    {
+      "question": "How can playing games help with learning new words?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 170,
+      "gold_timestamp": "[1:48:10]"
+    },
+    {
+      "question": "What distinguishes fear from anxiety according to the speaker?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 180,
+      "gold_timestamp": "[1:54:50]"
+    },
+    {
+      "question": "How does chronic stress affect the immune and digestive systems?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 190,
+      "gold_timestamp": "[2:01:46]"
+    },
+    {
+      "question": "How can a simple mental math test reveal stress through heart rate?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 200,
+      "gold_timestamp": "[2:08:13]"
+    },
+    {
+      "question": "Why might cortisol levels be higher in tests even if you don't feel stressed?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 210,
+      "gold_timestamp": "[2:14:21]"
+    },
+    {
+      "question": "Why do people choose hobbies like knitting to calm their nervous system?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 220,
+      "gold_timestamp": "[2:21:19]"
+    },
+    {
+      "question": "How can certain drugs affect neuron growth or shrinkage?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 230,
+      "gold_timestamp": "[2:27:55]"
+    },
+    {
+      "question": "What role does financial interest play in the narratives promoted by retreats?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 240,
+      "gold_timestamp": "[2:34:26]"
+    }
+  ],
+  "negatives": [
+    {
+      "question": "What should you do when an interruptive thought pops up?",
+      "video_id": "GsHDVW80E2o",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "Why does checking my phone first thing in the morning waste my attention?",
+      "video_id": "lacFcgcHx6I",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "What can a preserved brain tell us about a living one?",
+      "video_id": "GsHDVW80E2o",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "What brain pathway is linked to the struggle of quitting habits?",
+      "video_id": "E0CUX5RfI1k",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "Why did early iPhones not have notifications?",
+      "video_id": "GsHDVW80E2o",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "What does the speaker advise you to do with news notifications?",
+      "video_id": "T4H3Exc8o3Y",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "Why do we remember teachers we liked or disliked more than neutral ones?",
+      "video_id": "Jb60BFRO6I8",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "What happens if I change my phone to grayscale?",
+      "video_id": "GsHDVW80E2o",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "What does biphasic mean regarding daily energy?",
+      "video_id": "JT27_tD62Ps",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "What technique can help reduce the negative inner voice that doubts success?",
+      "video_id": "E0CUX5RfI1k",
+      "kind": "wrong-video"
+    },
+    {
+      "question": "What is the best recipe for chocolate sourdough bread?",
+      "video_id": "E0CUX5RfI1k",
+      "kind": "absurd"
+    },
+    {
+      "question": "What is the best recipe for chocolate sourdough bread?",
+      "video_id": "lacFcgcHx6I",
+      "kind": "absurd"
+    },
+    {
+      "question": "How do I replace the clutch on a 1998 Toyota Corolla?",
+      "video_id": "E0CUX5RfI1k",
+      "kind": "absurd"
+    },
+    {
+      "question": "How do I replace the clutch on a 1998 Toyota Corolla?",
+      "video_id": "lacFcgcHx6I",
+      "kind": "absurd"
+    },
+    {
+      "question": "Which football team won the 1966 World Cup final?",
+      "video_id": "E0CUX5RfI1k",
+      "kind": "absurd"
+    },
+    {
+      "question": "Which football team won the 1966 World Cup final?",
+      "video_id": "lacFcgcHx6I",
+      "kind": "absurd"
+    },
+    {
+      "question": "What is the boiling point of mercury in Fahrenheit?",
+      "video_id": "E0CUX5RfI1k",
+      "kind": "absurd"
+    },
+    {
+      "question": "What is the boiling point of mercury in Fahrenheit?",
+      "video_id": "lacFcgcHx6I",
+      "kind": "absurd"
+    }
+  ],
+  "videos": {
+    "E0CUX5RfI1k": 29,
+    "GsHDVW80E2o": 1,
+    "JT27_tD62Ps": 1,
+    "Jb60BFRO6I8": 2,
+    "T4H3Exc8o3Y": 1,
+    "lacFcgcHx6I": 266,
+    "lswmZxK17PE": 1
+  },
+  "multi_chunk": [
+    {
+      "question": "How could the focus sprint method in passage B help improve performance on the alternating letter-number task described in passage A?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunks": [
+        14,
+        21
+      ]
+    },
+    {
+      "question": "What time period should a focus sprint be planned for to align with peak cognitive performance?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunks": [
+        17,
+        24
+      ]
+    },
+    {
+      "question": "How does the alternating letter-number exercise affect focus and stress compared to the focus sprint and brain break strategy?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunks": [
+        14,
+        21
+      ]
+    },
+    {
+      "question": "How does the alternating letter-number task influence focus compared to the focus sprint and brain break approach?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunks": [
+        14,
+        21
+      ]
+    },
+    {
+      "question": "How could a biphasic person's two daily peaks influence the impact of frequent task switching on their productivity?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunks": [
+        16,
+        23
+      ]
+    },
+    {
+      "question": "How might early childhood anxiety influence a person's willingness to discover and share activities they enjoy?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunks": [
+        131,
+        197
+      ]
+    },
+    {
+      "question": "How does nurturing one's internal voice affect the hypothalamic response to a boss's yelling?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunks": [
+        121,
+        187
+      ]
+    },
+    {
+      "question": "How does the brain's dopamine reward cycle help explain why people and cultures shift from winners to losers over time?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunks": [
+        161,
+        227
+      ]
+    },
+    {
+      "question": "How does the dopamine-driven desire for online intimacy affect burnout rates in high-achieving people?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunks": [
+        157,
+        223
+      ]
+    },
+    {
+      "question": "How do the examples illustrate the difference between memory shaped by social roles and memory shaped by repeated practice?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunks": [
+        47,
+        113
+      ]
+    }
+  ],
+  "followups": [
+    {
+      "first": "What is the main advice given about how to manage time and productivity in this passage?",
+      "followup": "What about the second one?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 27,
+      "gold_timestamp": "[16:11]"
+    },
+    {
+      "first": "What strategy does the speaker suggest for managing large tasks?",
+      "followup": "How does that help with staying focused?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 18,
+      "gold_timestamp": "[10:56]"
+    },
+    {
+      "first": "What are the two tweaks the speaker recommends to reduce phone distraction?",
+      "followup": "What does the second one do?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 6,
+      "gold_timestamp": "[03:56]"
+    },
+    {
+      "first": "According to the passage, how much more productive can people be during the early morning window?",
+      "followup": "What about that advice?",
+      "video_id": "E0CUX5RfI1k",
+      "gold_chunk": 25,
+      "gold_timestamp": "[15:19]"
+    },
+    {
+      "first": "What does the passage say about the influence of biology versus social conditioning on memory?",
+      "followup": "How does that relate to the nervous system part?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 48,
+      "gold_timestamp": "[31:49]"
+    },
+    {
+      "first": "What happens to the memory cells when I leave the room and come back later?",
+      "followup": "What about the second one?",
+      "video_id": "lacFcgcHx6I",
+      "gold_chunk": 72,
+      "gold_timestamp": "[46:18]"
+    }
+  ],
+  "global": [
+    {
+      "question": "What are the main themes of this video?",
+      "video_id": "E0CUX5RfI1k"
+    },
+    {
+      "question": "Summarise the most important advice given here.",
+      "video_id": "E0CUX5RfI1k"
+    },
+    {
+      "question": "What does the speaker want the viewer to do differently?",
+      "video_id": "E0CUX5RfI1k"
+    },
+    {
+      "question": "How is this video structured from start to finish?",
+      "video_id": "E0CUX5RfI1k"
+    },
+    {
+      "question": "What are the main themes of this video?",
+      "video_id": "lacFcgcHx6I"
+    },
+    {
+      "question": "Summarise the most important advice given here.",
+      "video_id": "lacFcgcHx6I"
+    },
+    {
+      "question": "What does the speaker want the viewer to do differently?",
+      "video_id": "lacFcgcHx6I"
+    },
+    {
+      "question": "How is this video structured from start to finish?",
+      "video_id": "lacFcgcHx6I"
+    }
+  ]
+}

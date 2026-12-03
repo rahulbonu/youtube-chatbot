@@ -4,7 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#ffffff">
+    <meta name="theme-color" content="#f6f4fb" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0c0a13" media="(prefers-color-scheme: dark)">
 
     <title>YouTube Chatbot – Watch. Ask. Learn Smarter.</title>
 
@@ -403,15 +404,40 @@
                 <h2>About YouTube Chatbot</h2>
 
                 <p>
-                    Paste a video link and the app analyzes its captions
-                    and on-screen content so you can ask questions and
-                    get answers grounded in the video.
+                    Paste a video link and the app reads its transcript,
+                    splits it into timestamped passages, and searches those
+                    passages for every question you ask &mdash; so answers
+                    stay grounded in the video and cite the moment they
+                    came from.
                 </p>
 
+                <h3>How it works</h3>
+
+                <ul>
+                    <li>
+                        <strong>Transcript.</strong> Taken from the video's
+                        own captions where they exist, otherwise read from
+                        the video by Gemini.
+                    </li>
+                    <li>
+                        <strong>Search.</strong> Each passage is turned into
+                        numbers by Gemini
+                        (<code>gemini-embedding-001</code>), then found by
+                        blending meaning-based similarity with plain keyword
+                        matching.
+                    </li>
+                    <li>
+                        <strong>Answers.</strong> Written by Groq
+                        (<code>openai/gpt-oss-20b</code>) from only the
+                        passages retrieved, using LangChain.
+                    </li>
+                </ul>
+
                 <p class="muted">
-                    Powered by LangChain, Groq, Sentence Transformers,
-                    FAISS and the YouTube APIs.
-                    Recent videos are saved only in this browser.
+                    Backend: FastAPI and NumPy. Frontend: plain HTML, CSS
+                    and JavaScript &mdash; no framework, no build step.
+                    Your API keys and your recent videos are saved only in
+                    this browser.
                 </p>
 
             </div>

@@ -376,12 +376,3 @@ list in `main.py`.
 
 Streaming answers · reranking search results · persistent storage for limits
 and history · PDF export · user accounts
-
----
-
-## Credits
-
-Built on the original [youtube-chatbot](https://github.com/vivekkumar-code/youtube-chatbot)
-project. This fork adds bring-your-own-key support, hybrid search, an
-evaluation harness, rate-limit pacing, and a fix for caption language
-selection.

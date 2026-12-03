@@ -643,7 +643,7 @@ def _pairs_to_marked_text(pairs: list, block_seconds=25) -> str:
 
 def fetch_supadata_transcript(video_id: str, preferred_language=None) -> dict:
     if not SUPADATA_API_KEY:
-        raise ValueError("SUPADATA_API_KEY set nahi hai.")
+        raise ValueError("SUPADATA_API_KEY is not set.")
 
     # mode=native: only existing captions (1 credit), never paid AI generation.
     query = {
@@ -679,7 +679,7 @@ def fetch_supadata_transcript(video_id: str, preferred_language=None) -> dict:
     elif isinstance(content, str) and content.strip():
         text = content.strip()
     else:
-        raise ValueError("Supadata ko is video ka transcript nahi mila.")
+        raise ValueError("Supadata could not find a transcript for this video.")
 
     return {"text": text, "language": data.get("lang") or "Unknown"}
 
@@ -833,7 +833,7 @@ def _gemini_call(video_id: str, start=None, end=None, note="", keys=None) -> str
                 if is_quota and quota_waits < 2:
                     quota_waits += 1
                     attempt -= 1
-                    _stage(video_id, "Gemini ki per-minute limit lagi hai, 1 minute ruk kar dobara try ho raha hai...")
+                    _stage(video_id, "Gemini's per-minute limit was reached. Waiting a minute, then retrying...")
                     time.sleep(65)
                     continue
 
@@ -853,24 +853,24 @@ def _gemini_call(video_id: str, start=None, end=None, note="", keys=None) -> str
         if "getaddrinfo" in message or "11001" in message or "connecterror" in message \
                 or "connection" in message or "timed out" in message:
             raise ValueError(
-                "Internet/DNS problem: Gemini server tak request nahi pahunch paayi. "
-                "Internet check karo (DNS 8.8.8.8, VPN band) ya Render par chalao."
+                "Network problem: the request could not reach Gemini's servers. "
+                "Check your internet connection, and any VPN or DNS settings."
             )
         if "503" in message or "unavailable" in message or "high demand" in message:
             raise ValueError(
-                "Gemini par abhi bahut load hai (Google ki taraf se temporary). "
-                "1-2 minute baad dobara Load Video dabao."
+                "Gemini is overloaded right now. This is temporary and on "
+                "Google's side. Wait a minute or two, then press Load Video again."
             )
         if "429" in message or "quota" in message or "resource_exhausted" in message:
             raise ValueError(
-                "Gemini ki free limit poori ho gayi hai (per-minute ya daily). "
-                "Kuch der baad try karo, ya chhoti video chuno. "
-                "Usage dekhne ke liye aistudio.google.com/usage kholo."
+                "This Gemini key has reached its free limit, either per minute "
+                "or for the day. Wait a while and try again, or choose a shorter "
+                "video. You can check your usage at aistudio.google.com/usage."
             )
         if "404" in message and "model" in message:
             raise ValueError(
-                "Gemini model naam galat/purana hai. Render me GEMINI_MODEL "
-                "environment variable me current model naam daalo."
+                "That Gemini model name is wrong or out of date. Set the "
+                "GEMINI_MODEL environment variable to a current model name."
             )
         if (
             "private" in message
@@ -880,8 +880,8 @@ def _gemini_call(video_id: str, start=None, end=None, note="", keys=None) -> str
             or "400" in message
         ):
             raise ValueError(
-                "Yeh video Gemini process nahi kar paya. Video public hona "
-                "chahiye (private/unlisted/age-restricted nahi)."
+                "Gemini could not process this video. It must be public, so "
+                "not private, unlisted or age-restricted."
             )
         raise ValueError(f"Gemini video processing failed: {final_exc}")
 
@@ -908,14 +908,14 @@ def gemini_video_to_text(video_id: str, duration_seconds=None, keys=None) -> str
 
     if not keys.gemini:
         raise ValueError(
-            "YouTube ne captions nahi diye aur Gemini API key nahi hai. "
-            "API Keys tab me apni Gemini key daalo."
+            "This video has no captions, and no Gemini key was supplied to "
+            "read it instead. Add your Gemini key on the API Keys tab."
         )
 
     if duration_seconds and duration_seconds > MAX_VIDEO_SECONDS:
         raise ValueError(
-            f"Yeh video bahut lambi hai. Abhi {MAX_VIDEO_SECONDS // 3600} ghante "
-            "tak ki video chalti hai."
+            f"This video is too long. The limit is "
+            f"{MAX_VIDEO_SECONDS // 3600} hours."
         )
 
     # Short video (or unknown length): one request.
@@ -923,7 +923,7 @@ def gemini_video_to_text(video_id: str, duration_seconds=None, keys=None) -> str
         text = _gemini_call(video_id, keys=keys)
 
         if len(text) < 200:
-            raise ValueError("Gemini ko is video se kaafi content nahi mila.")
+            raise ValueError("Gemini could not read enough content from this video.")
 
         return text
 
@@ -934,7 +934,7 @@ def gemini_video_to_text(video_id: str, duration_seconds=None, keys=None) -> str
     for index, (start, end) in enumerate(segments, start=1):
         _stage(
             video_id,
-            f"Gemini video dekh raha hai: hissa {index}/{len(segments)} "
+            f"Gemini is watching the video: part {index} of {len(segments)} "
             f"({format_timestamp(start)} - {format_timestamp(end)})...",
         )
 
@@ -951,7 +951,7 @@ def gemini_video_to_text(video_id: str, duration_seconds=None, keys=None) -> str
     combined = "\n\n".join(parts)
 
     if len(combined) < 200:
-        raise ValueError("Gemini ko is video se kaafi content nahi mila.")
+        raise ValueError("Gemini could not read enough content from this video.")
 
     return combined
 
@@ -962,7 +962,7 @@ def list_gemini_models(keys=None) -> list:
     client = get_gemini_client(keys.gemini)
 
     if client is None:
-        raise ValueError("Gemini API key nahi hai.")
+        raise ValueError("No Gemini API key was supplied.")
 
     names = []
     for model in client.models.list():
@@ -1295,11 +1295,11 @@ def _load_from_disk(video_id: str):
 
 def build_index(video_id: str, info: dict, text: str, source: str,
                 language: str, keys=None) -> dict:
-    _stage(video_id, "Video ka searchable index ban raha hai...")
+    _stage(video_id, "Building the searchable index for this video...")
     chunks = split_into_chunks(text)
 
     if not chunks:
-        raise ValueError("Is video se koi text nahi nikla.")
+        raise ValueError("No text could be extracted from this video.")
 
     embeddings = None
 
@@ -1347,7 +1347,7 @@ def load_video(video_url: str, keys=None, answer_language=None) -> dict:
         _remember(video_id, saved)
         return saved
 
-    _stage(video_id, "Video ki details aur captions check ho rahe hain...")
+    _stage(video_id, "Checking the video details and captions...")
     info = get_video_info(video_id)
 
     text = None
@@ -1371,7 +1371,7 @@ def load_video(video_url: str, keys=None, answer_language=None) -> dict:
     # Try 2: Supadata (existing captions via their servers, works on Render).
     if text is None and SUPADATA_API_KEY:
         try:
-            _stage(video_id, "Transcript Supadata se liya ja raha hai...")
+            _stage(video_id, "Fetching the transcript from Supadata...")
             result = fetch_supadata_transcript(video_id, info.get("default_audio_language"))
             if len(result["text"]) >= 200:
                 text = result["text"]
@@ -1382,7 +1382,7 @@ def load_video(video_url: str, keys=None, answer_language=None) -> dict:
 
     # Try 3: Gemini reads the video directly from the YouTube link.
     if text is None:
-        _stage(video_id, "Gemini video dekh raha hai (lambi video me kuch minute lag sakte hain)...")
+        _stage(video_id, "Gemini is watching the video. A long video can take a few minutes...")
         text = gemini_video_to_text(
             video_id, info.get("duration_seconds"), keys=keys
         )
@@ -1415,7 +1415,7 @@ def ensure_loaded(video_id: str, video_url=None, keys=None) -> dict:
 def _run_job(video_id: str, video_url: str, keys=None, answer_language=None):
     try:
         load_video(video_url, keys=keys, answer_language=answer_language)
-        JOBS[video_id].update({"state": "done", "stage": "Ho gaya", "error": None})
+        JOBS[video_id].update({"state": "done", "stage": "Done", "error": None})
     except ValueError as exc:
         JOBS[video_id].update({"state": "error", "error": str(exc)})
     except Exception as exc:
@@ -1451,7 +1451,7 @@ def start_load_job(video_url: str, keys=None, answer_language=None) -> dict:
         if job is None or job["state"] in ("error", "done"):
             JOBS[video_id] = {
                 "state": "processing",
-                "stage": "Shuru ho raha hai...",
+                "stage": "Starting...",
                 "error": None,
             }
             threading.Thread(
@@ -1472,7 +1472,7 @@ def get_job_status(video_id: str) -> dict:
             _remember(video_id, data)
 
     if data is not None:
-        return {"state": "done", "stage": "Ho gaya", "error": None, "data": data}
+        return {"state": "done", "stage": "Done", "error": None, "data": data}
 
     job = JOBS.get(video_id)
     if job:
@@ -1516,10 +1516,10 @@ HOW TO ANSWER:
    Use **bold** only for a few key terms.
 9. TIMESTAMPS: the VIDEO CONTENT has time markers like [05:32] showing where
    each part is in the video. Tell the student WHEN the topic was discussed,
-   e.g. "Yeh video me [05:32] par samjhaya gaya hai". Write every time
+   e.g. "This is explained at [05:32] in the video". Write every time
    exactly as [MM:SS] (or [H:MM:SS]) and use ONLY markers that appear in the
    VIDEO CONTENT; never guess or invent a time. Mention the 1-3 most
-   relevant times and finish with a line like "Video me dekhein: [05:32],
+   relevant times and finish with a line like "See in the video: [05:32],
    [07:10]" (translated to the response language). Extra information from
    outside the video gets no timestamp. If the content has no time markers,
    do not mention any time.
@@ -1869,7 +1869,7 @@ VIDEO NOTES / SOURCE:
         summary = (getattr(message, "content", "") or "").strip()
 
     if not summary:
-        raise ValueError("Summary nahi ban payi. Thodi der baad dobara try karo.")
+        raise ValueError("The summary could not be generated. Please try again in a moment.")
 
     data.setdefault("summaries", {})[language] = summary
     _save_to_disk(video_id, data)
@@ -1887,13 +1887,13 @@ def _short_error(exc) -> str:
 
     if "401" in text or "unauthor" in lowered or "api_key_invalid" in lowered \
             or "invalid api key" in lowered or "api key not valid" in lowered:
-        return "Key galat hai (invalid API key)."
+        return "That key is not valid."
 
     if "403" in text or "permission" in lowered:
-        return "Is key ko permission nahi hai."
+        return "That key does not have permission for this service."
 
     if "429" in text or "quota" in lowered or "rate" in lowered:
-        return "Key sahi hai, par abhi quota/rate limit poora ho gaya hai."
+        return "The key is valid, but its quota or rate limit is currently used up."
 
     return text[:200]
 

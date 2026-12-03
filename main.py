@@ -178,20 +178,21 @@ def _raise_if_key_problem(exc):
     if looks_like_bad_key:
         raise HTTPException(
             status_code=401,
-            detail="API key galat ya missing hai. API Keys tab me apni key "
-                   "check karo.",
+            detail="That API key is missing or not valid. Check your keys on "
+                   "the API Keys tab.",
         )
 
 
 def _enforce_video_limits(http_request: Request):
     _check_limit(
         "videos:global", GLOBAL_VIDEOS_PER_DAY, 86400,
-        "Aaj ke liye is site ki free limit poori ho gayi hai. Kal dobara try karo.",
+        "This site has reached its shared free limit for today. "
+        "Please try again tomorrow.",
     )
     _check_limit(
         f"videos:{_client_ip(http_request)}", LIMIT_VIDEOS_PER_DAY, 86400,
-        f"Ek din me {LIMIT_VIDEOS_PER_DAY} nayi videos hi load ho sakti hain. "
-        "Kal dobara try karo (pehle load ki hui video dobara khol sakte ho).",
+        f"You can load {LIMIT_VIDEOS_PER_DAY} new videos per day. Please try "
+        "again tomorrow. Videos you have already loaded can still be opened.",
     )
  
  
@@ -290,7 +291,7 @@ def check_keys(request: ValidateKeysRequest, http_request: Request):
     """
     _check_limit(
         f"validate:{_client_ip(http_request)}", 20, 3600,
-        "Bahut zyada key checks. Thodi der baad try karo.",
+        "Too many key checks. Please wait a few minutes and try again.",
     )
 
     if not request.groq_api_key and not request.gemini_api_key:
@@ -382,8 +383,8 @@ def video_summary(request: SummaryRequest, http_request: Request):
     if not _is_byok(http_request):
         _check_limit(
             f"summary:{_client_ip(http_request)}", LIMIT_SUMMARIES_PER_HOUR, 3600,
-            f"Ek ghante me {LIMIT_SUMMARIES_PER_HOUR} summary hi ban sakti hain. "
-            "Thodi der baad try karo.",
+            f"You can create {LIMIT_SUMMARIES_PER_HOUR} summaries per hour. "
+            "Please wait a little and try again.",
         )
 
     try:
@@ -421,8 +422,8 @@ def chat_with_video(request: ChatRequest, http_request: Request):
     if not _is_byok(http_request):
         _check_limit(
             f"chat:{_client_ip(http_request)}", LIMIT_CHATS_PER_HOUR, 3600,
-            f"Ek ghante me {LIMIT_CHATS_PER_HOUR} sawal hi pooche ja sakte hain. "
-            "Thodi der baad try karo.",
+            f"You can ask {LIMIT_CHATS_PER_HOUR} questions per hour. "
+            "Please wait a little and try again.",
         )
  
     try:

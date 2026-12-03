@@ -568,12 +568,12 @@ async function waitForVideo(videoId) {
         if (status.state === "done") return status;
 
         if (status.state === "error") {
-            throw new Error(status.error || "Video load nahi ho paya.");
+            throw new Error(status.error || "The video could not be loaded.");
         }
 
         if (status.state === "unknown") {
             throw new Error(
-                "Server restart ho gaya tha. Link dobara daal ke Load Video dabao."
+                "The server restarted. Paste the link again and press Load Video."
             );
         }
 
@@ -583,7 +583,7 @@ async function waitForVideo(videoId) {
     }
 
     throw new Error(
-        "Video process hone me bahut time lag gaya. Chhoti video try karo."
+        "This video took too long to process. Try a shorter one."
     );
 }
 
@@ -608,7 +608,7 @@ async function handleLoad(event) {
     showFieldError("");
     state.videoId = videoId;
 
-    setLoading(true, "Video samjha ja raha hai (pehli baar 1-2 minute lag sakte hain)...");
+    setLoading(true, "Reading the video. The first time can take a minute or two...");
 
     try {
         let data = await apiFetch(CONFIG.ENDPOINTS.loadVideo, {
@@ -1001,7 +1001,7 @@ function formatAnswer(answer) {
 
 function seekVideo(seconds) {
     if (!state.player || typeof state.player.seekTo !== "function") {
-        toast("Video player abhi ready nahi hai.", "error");
+        toast("The video player is not ready yet.", "error");
         return;
     }
 
@@ -1121,11 +1121,11 @@ async function handleSend(event) {
 
         let message = error.message;
 
-        // Render restart hone par server memory se video hat jata hai.
+        // A server restart clears the loaded video from memory.
         if (message.toLowerCase().includes("not loaded")) {
             message =
-                "Server restart hua tha, isliye video memory se hat gaya. " +
-                "Upar video link dobara 'Load Video' karo, phir sawal pucho.";
+                "The server restarted, so this video is no longer in memory. " +
+                "Press Load Video again above, then ask your question.";
         }
 
         addMessage("ai error", escapeHtml(message));
@@ -1258,7 +1258,7 @@ function init() {
     // Show the "add your keys" banner unless keys are already saved.
     updateKeyBanner();
 
-    // Backend health check (free Render server so raha ho to jagane ke liye)
+    // Health check, which also wakes the free backend if it is asleep.
     apiFetch(CONFIG.ENDPOINTS.health)
         .then(health => {
             console.log("FastAPI backend connected successfully.");

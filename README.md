@@ -502,10 +502,50 @@ A `200` with an `access-control-allow-origin` header means you are connected.
 - **Usage limits live in memory** and reset when the server restarts.
 - **Videos must be public**, and videos without captions need Gemini.
 - **Gemini's timestamps drift** by a few seconds; caption timestamps are exact.
+- **Deployed, every video takes the slow path.** See below — the single biggest
+  difference between running this locally and running it on a server.
 - **Very long summaries can time out in the browser** even though the backend
   finishes. Loading has a 30-minute window; summarising does not.
 - **The chat can't see the summary panel.** Ask "explain the third point" and
   it's guessing, unless the video happens to number its own points.
+
+### YouTube blocks caption requests from cloud servers
+
+This one is worth understanding, because it makes the deployed app behave
+differently from the same code on your laptop.
+
+Getting the transcript has three steps, tried in order:
+
+| | Source | On a laptop | On Render / any cloud host |
+|---|---|---|---|
+| 1 | YouTube's own captions | Works — seconds | **Blocked** |
+| 2 | Supadata (captions via their servers) | Not needed | Works, needs an API key |
+| 3 | Gemini watches the video itself | Rarely needed | **Every video ends up here** |
+
+YouTube refuses caption requests coming from data-centre IP addresses. A home
+connection is fine; a cloud server is not. So step 1, the fast path, never
+succeeds once deployed.
+
+With no `SUPADATA_API_KEY` set, step 2 is skipped too, and **every video falls
+through to Gemini** — even videos with perfectly good captions sitting right
+there. That path is slower (minutes rather than seconds), spends far more
+Gemini quota, and is the one that fails with *"Gemini is overloaded right now"*
+when Google is busy.
+
+**How to tell it is happening:** the status line says *"Gemini is watching the
+video"* for a video you know has captions.
+
+**The fix, if you want it:** set `SUPADATA_API_KEY` on the server and step 2
+takes over. The code already supports it. This deployment deliberately runs
+without it and accepts the slower path, so the app needs nothing but a Groq and
+a Gemini key.
+
+**Other options:** route caption requests through a residential proxy
+(`youtube-transcript-api` supports one), or run the backend somewhere with a
+non-data-centre IP. Both add cost or complexity for what is, on a free tier, a
+tolerable slowdown.
+
+---
 
 ### Ideas not built yet
 

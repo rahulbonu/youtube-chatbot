@@ -4,6 +4,23 @@
    1. CONFIGURATION
 ========================================= */
 
+/* ---------------------------------------------------------------
+   YOUR BACKEND ADDRESS
+
+   Paste the web address of your own deployed backend between the
+   quotes below, for example:
+
+       const BACKEND_URL = "https://my-chatbot.onrender.com";
+
+   Include the https:// and leave off any trailing slash. Running on
+   your own computer ignores this and uses 127.0.0.1:8000 instead.
+
+   Never point this at a backend you do not control. Your API keys are
+   sent to this address with every request.
+--------------------------------------------------------------- */
+
+const BACKEND_URL = "";
+
 const IS_LOCAL =
     location.hostname === "localhost" ||
     location.hostname === "127.0.0.1";
@@ -11,7 +28,7 @@ const IS_LOCAL =
 const CONFIG = {
     API_BASE_URL: IS_LOCAL
         ? "http://127.0.0.1:8000"
-        : "https://youtube-chatbot-6kzr.onrender.com",
+        : BACKEND_URL.replace(/\/+$/, ""),
 
     ENDPOINTS: {
         health: "/health",
@@ -1142,6 +1159,16 @@ function autoGrow() {
 function init() {
     // Theme
     initTheme();
+
+    // Deployed, but nobody filled in BACKEND_URL. Say so plainly rather
+    // than letting every request fail with an unexplained network error.
+    if (!IS_LOCAL && !CONFIG.API_BASE_URL) {
+        toast(
+            "This site has no backend address set. Open frontend/script.js " +
+            "and set BACKEND_URL to your own server.",
+            "error"
+        );
+    }
 
     // Click on any [MM:SS] button (chat or summary) -> jump the video there.
     document.addEventListener("click", event => {

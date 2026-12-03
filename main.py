@@ -42,15 +42,27 @@ app = FastAPI(
 # 2. CORS CONFIGURATION
 # =========================================
  
+# The local dev servers are always allowed. Add your deployed frontend by
+# setting ALLOWED_ORIGINS to its full address, for example
+#     ALLOWED_ORIGINS=https://my-site.netlify.app
+# Separate several addresses with commas. Include the https:// and no
+# trailing slash, or the browser will not match it.
+LOCAL_ORIGINS = [
+    "http://127.0.0.1:5500",
+    "http://localhost:5500",
+    "http://127.0.0.1:5501",
+    "http://localhost:5501",
+]
+
+EXTRA_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:5500",
-        "http://localhost:5500",
-        "http://127.0.0.1:5501",
-        "http://localhost:5501",
-        "https://myyoutube-chatbot.netlify.app",
-    ],
+    allow_origins=LOCAL_ORIGINS + EXTRA_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -1,0 +1,17 @@
+# Netlify configuration.
+#
+# This repository holds two things: a Python backend at the top level and
+# a static frontend in frontend/. Netlify hosts only the frontend.
+#
+# "base" moves Netlify into frontend/ before it does anything, so it never
+# sees requirements.txt or runtime.txt and never tries to install the
+# backend's Python packages. Without this, the build fails at the
+# "Install dependencies" stage.
+#
+# "publish" is relative to base, so "." means the frontend/ folder itself.
+# There is no build step: the frontend is plain HTML, CSS and JavaScript.
+
+[build]
+  base    = "frontend"
+  publish = "."
+  command = ""

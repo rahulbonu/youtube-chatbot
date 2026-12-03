@@ -19,7 +19,7 @@
    sent to this address with every request.
 --------------------------------------------------------------- */
 
-const BACKEND_URL = "";
+const BACKEND_URL = "https://youtube-chatbot-iqet.onrender.com";
 
 const IS_LOCAL =
     location.hostname === "localhost" ||

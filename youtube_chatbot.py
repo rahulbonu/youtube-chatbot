@@ -20,7 +20,7 @@ import json
 import time
 import gc
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from urllib.parse import urlparse, parse_qs, urlencode
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
@@ -34,7 +34,6 @@ from google import genai
 from google.genai import types
 
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
 from langchain_groq import ChatGroq
 
 
@@ -63,29 +62,130 @@ GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "")
 SEGMENT_SECONDS = int(os.getenv("GEMINI_SEGMENT_SECONDS", "1200"))  # 20 min
 MAX_VIDEO_SECONDS = int(os.getenv("MAX_VIDEO_SECONDS", "7200"))     # 2 hours
 
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+
+# "Bring your own key": visitors can send their own keys from the browser.
+# When ALLOW_SERVER_KEYS is true, a visitor who sends no keys falls back to the
+# keys in .env (convenient locally). Set ALLOW_SERVER_KEYS=false on a public
+# deployment so every visitor must supply their own keys and the owner's free
+# quota is never spent by strangers.
+ALLOW_SERVER_KEYS = os.getenv("ALLOW_SERVER_KEYS", "true").strip().lower() not in (
+    "false", "0", "no", "off"
+)
+
 if not GROQ_API_KEY:
-    raise ValueError("GROQ_API_KEY missing in environment variables.")
+    print("NOTE: GROQ_API_KEY not set - visitors must supply their own Groq key.")
 
 if not GEMINI_API_KEY:
-    print("WARNING: GEMINI_API_KEY not set. Only YouTube captions / manual "
-          "transcript will work (no Gemini video fallback, no embeddings).")
+    print("NOTE: GEMINI_API_KEY not set - visitors must supply their own Gemini key.")
 
-def _make_gemini_client():
-    if not GEMINI_API_KEY:
+if not ALLOW_SERVER_KEYS:
+    print("ALLOW_SERVER_KEYS=false - every visitor must bring their own keys.")
+
+
+# =========================================================
+# PER-REQUEST API KEYS
+# =========================================================
+# Clients are built per key instead of once at import, because the keys can
+# differ on every request. Key values are never logged, cached to disk or put
+# into job/error payloads.
+
+class Keys:
+    """The API keys used to serve one request."""
+
+    __slots__ = ("groq", "gemini")
+
+    def __init__(self, groq=None, gemini=None):
+        self.groq = (groq or "").strip() or None
+        self.gemini = (gemini or "").strip() or None
+
+    def __repr__(self):
+        # Deliberately hides the key material so stack traces stay safe.
+        return (f"Keys(groq={'set' if self.groq else 'none'}, "
+                f"gemini={'set' if self.gemini else 'none'})")
+
+
+def resolve_keys(groq=None, gemini=None) -> Keys:
+    """Visitor keys win; .env is used only as a fallback, and only if allowed."""
+    keys = Keys(groq, gemini)
+
+    if ALLOW_SERVER_KEYS:
+        keys.groq = keys.groq or (GROQ_API_KEY or None)
+        keys.gemini = keys.gemini or (GEMINI_API_KEY or None)
+
+    return keys
+
+
+MAX_CACHED_CLIENTS = 8
+_CLIENT_CACHE = OrderedDict()
+_LLM_CACHE = OrderedDict()
+_CLIENT_LOCK = threading.Lock()
+
+
+def _cached(cache, cache_key, build):
+    with _CLIENT_LOCK:
+        if cache_key in cache:
+            cache.move_to_end(cache_key)
+            return cache[cache_key]
+
+    value = build()
+
+    with _CLIENT_LOCK:
+        cache[cache_key] = value
+        cache.move_to_end(cache_key)
+        while len(cache) > MAX_CACHED_CLIENTS:
+            cache.popitem(last=False)
+
+    return value
+
+
+def get_gemini_client(api_key):
+    """Gemini client for this key, or None when there is no key."""
+    if not api_key:
         return None
-    try:
-        # Reading a long video can take several minutes (timeout is in ms).
-        return genai.Client(
-            api_key=GEMINI_API_KEY,
-            http_options=types.HttpOptions(timeout=600_000),
+
+    def build():
+        try:
+            # Reading a long video can take several minutes (timeout is in ms).
+            return genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=600_000),
+            )
+        except Exception:
+            return genai.Client(api_key=api_key)
+
+    return _cached(_CLIENT_CACHE, api_key, build)
+
+
+def get_llm(api_key, max_tokens=3000):
+    """Groq chat model for this key."""
+    if not api_key:
+        raise ValueError(
+            "Groq API key missing. Open the API Keys tab and add your own key."
         )
-    except Exception:
-        return genai.Client(api_key=GEMINI_API_KEY)
 
+    def build():
+        return ChatGroq(
+            model=GROQ_MODEL,
+            temperature=0,
+            max_tokens=max_tokens,
+            api_key=api_key,
+        )
 
-gemini_client = _make_gemini_client()
+    return _cached(_LLM_CACHE, (api_key, max_tokens), build)
 
 SUPPORTED_LANGUAGES = ["English", "Hindi", "Hinglish"]
+
+# YouTube often exposes ~20 auto-translated caption tracks. They come back in
+# alphabetical order, so transcript_list[0] is "Arabic", not the original
+# language: without an explicit preference an English video gets indexed from
+# an Arabic translation. Tracks carry no "is original" flag, so the order
+# below is the fallback once the caller's own preference is exhausted.
+CAPTION_LANGUAGE_ORDER = ["en", "hi"]
+
+# The answer language the visitor picked is a good hint for which captions to
+# read, since it is usually the language they expect the video to be in.
+LANGUAGE_CAPTION_CODE = {"English": "en", "Hindi": "hi", "Hinglish": "hi"}
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "video_data")
@@ -93,7 +193,38 @@ os.makedirs(DATA_DIR, exist_ok=True)
 
 CHUNK_SIZE = 900
 CHUNK_OVERLAP = 150
-TOP_K = 6
+# Tuned with eval/. At k=4 a question needing two separate passages got
+# both only 30% of the time; at k=8 it is 80%, for ~1.8 extra chunks on
+# ordinary questions and almost no extra noise on off-topic ones.
+TOP_K = 8
+
+# --- retrieval tuning -------------------------------------------------
+# Hybrid search: meaning-based and word-based scores are blended, because
+# embeddings are weak on exact tokens (names, acronyms, numbers) while
+# keyword matching is weak on paraphrases.
+SEMANTIC_WEIGHT = 0.7
+LEXICAL_WEIGHT = 0.3
+
+# Keep a chunk only if it scores at least this fraction of the best chunk.
+# Stops a question the video never answers from returning TOP_K irrelevant
+# chunks, which is what makes an LLM invent a confident answer.
+SCORE_FLOOR = 0.6
+
+# Raw cosine below this means "not really about this" even if it is the best
+# match available. Measured with eval/sweep.py: at 0.25 an off-topic question
+# still pulled ~6 chunks of unrelated context; at 0.65 it pulls ~2, with no
+# loss of hit rate on the question set.
+MIN_SEMANTIC_SCORE = 0.65
+
+# A 900-character chunk often splits an explanation down the middle, so the
+# neighbours of the strongest hits are included too.
+# Expanding only the single best hit keeps 82% continuation coverage
+# (eval measures "is the chunk after the answer also sent?") for one extra
+# chunk. Expanding the top 3 reached 100% but doubled the context; dropping
+# expansion entirely fell to 46%.
+NEIGHBOUR_RADIUS = 1
+EXPAND_TOP_N = 1
+MAX_CONTEXT_CHUNKS = 10
 
 VIDEO_CACHE = OrderedDict()
 MAX_CACHED_VIDEOS = 3
@@ -109,39 +240,116 @@ def _stage(video_id: str, message: str):
         job["stage"] = message
     print(f"[{video_id}] {message}")
 
-print("Initializing Groq LLM...")
+# Groq chat models are created per request by get_llm(), because each visitor
+# may bring a different key. Token budgets used below:
+#   3000 - chat answers
+#   2500 - summaries ("thinking" eats into this budget)
+#   4500 - summary retry when the first attempt comes back empty
+CHAT_TOKENS = 3000
+SUMMARY_TOKENS = 2500
+SUMMARY_TOKENS_BIG = 4500
 
-llm = ChatGroq(
-    model="openai/gpt-oss-20b",
-    temperature=0,
-    max_tokens=3000,
-    api_key=GROQ_API_KEY,
-)
+# Notes written for one section during a map-reduce summary. These are bullet
+# points, not prose, so they need far less room than the final summary.
+SUMMARY_MAP_TOKENS = 1200
 
-# The model "thinks" first, and thinking uses up max_tokens. With too small a
-# limit nothing is left for the real answer and the summary comes back empty.
-summary_llm = ChatGroq(
-    model="openai/gpt-oss-20b",
-    temperature=0,
-    max_tokens=2500,
-    api_key=GROQ_API_KEY,
-)
+# How much transcript goes into one summary call. gpt-oss-20b has a 131k
+# context window, so the old 4,000 was needlessly small: it turned a video
+# that fits in one call into six, each re-sending the instructions and each
+# generating its own notes. Most videos under ~20 minutes now take one call.
+# 20,000 chars is about 5,000 input tokens; with the 2,500-token summary
+# that is ~7,500, just inside an 8,000/min allowance. So a video up to
+# roughly 20 minutes is summarised in ONE call, and only longer videos pay
+# for map-reduce.
+SUMMARY_PIECE_CHARS = int(os.getenv("SUMMARY_PIECE_CHARS", "20000"))
 
-summary_llm_big = ChatGroq(
-    model="openai/gpt-oss-20b",
-    temperature=0,
-    max_tokens=4500,
-    api_key=GROQ_API_KEY,
-)
-
-print("Groq LLM initialized.")
+# Groq's free tier allows a fixed number of tokens per minute (8,000 at the
+# time of writing; read it from the x-ratelimit-limit-tokens response header).
+# Firing a map-reduce summary at that without pacing spends the whole minute
+# in two calls and collects 429s for the rest - and starves any chat request
+# that arrives meanwhile.
+GROQ_TOKENS_PER_MINUTE = int(os.getenv("GROQ_TOKENS_PER_MINUTE", "8000"))
 
 
-def invoke_summary_with_retry(chain, payload, max_retries=2):
-    """Retry summary calls after transient Groq rate-limit/network errors."""
+class _TokenBudget:
+    """Keeps Groq calls inside a rolling per-minute token allowance.
+
+    Calls wait for room instead of failing, and what they actually spent is
+    recorded afterwards from Groq's own usage numbers, so the estimate only
+    has to be roughly right.
+    """
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self._spent = deque()          # (timestamp, tokens)
+        self._lock = threading.Lock()
+
+    def _trim(self, now):
+        while self._spent and now - self._spent[0][0] > 60:
+            self._spent.popleft()
+
+    def wait_for(self, tokens: int):
+        if self.limit <= 0:
+            return
+
+        while True:
+            with self._lock:
+                now = time.time()
+                self._trim(now)
+                used = sum(t for _, t in self._spent)
+
+                # Always let a call through when nothing is in flight, even
+                # if it is bigger than the whole allowance: waiting forever
+                # would be worse than letting Groq decide.
+                if not self._spent or used + tokens <= self.limit:
+                    return
+
+                wait = 60 - (now - self._spent[0][0]) + 0.5
+
+            print(f"Groq token budget reached; waiting {wait:.0f}s for room...")
+            time.sleep(max(wait, 1.0))
+
+    def record(self, tokens: int):
+        if self.limit <= 0 or tokens <= 0:
+            return
+
+        with self._lock:
+            now = time.time()
+            self._trim(now)
+            self._spent.append((now, tokens))
+
+
+GROQ_BUDGET = _TokenBudget(GROQ_TOKENS_PER_MINUTE)
+
+
+def _estimate_tokens(payload: dict, max_tokens: int) -> int:
+    """Rough token cost of one call: ~4 characters per token, plus output."""
+    chars = sum(len(str(v)) for v in payload.values())
+    return chars // 4 + max_tokens
+
+
+def _actual_tokens(result) -> int:
+    """Tokens Groq says the call really cost, if it told us."""
+    meta = getattr(result, "response_metadata", None) or {}
+    usage = meta.get("token_usage") or {}
+    return int(usage.get("total_tokens") or 0)
+
+
+def invoke_summary_with_retry(chain, payload, max_retries=2, budget_tokens=0):
+    """Run a Groq call, pacing it against the per-minute token allowance and
+    retrying transient rate-limit/network errors."""
     for attempt in range(max_retries + 1):
         try:
-            return chain.invoke(payload)
+            if budget_tokens:
+                GROQ_BUDGET.wait_for(budget_tokens)
+
+            result = chain.invoke(payload)
+
+            if budget_tokens:
+                GROQ_BUDGET.record(_actual_tokens(result) or budget_tokens)
+
+            return result
+
         except Exception as exc:
             message = str(exc).lower()
             is_rate_limit = (
@@ -291,28 +499,53 @@ def get_video_info(video_id: str) -> dict:
 # STEP 1: YOUTUBE CAPTIONS (may be blocked on cloud servers)
 # =========================================================
 
-def fetch_captions(video_id: str, preferred_language=None) -> dict:
+def _pick_caption_track(transcript_list, wanted_codes):
+    """Choose a caption track, preferring the wanted languages in order.
+
+    Within one language a manually written track beats an auto-generated
+    one, because auto-generated tracks for a non-original language are
+    machine translations of machine transcription.
+    """
+    for code in wanted_codes:
+        matching = [
+            item for item in transcript_list
+            if item.language_code.lower().split("-")[0] == code
+        ]
+        if matching:
+            manual = [item for item in matching if not item.is_generated]
+            return manual[0] if manual else matching[0]
+
+    # Nothing preferred is available: a human-written track in any language
+    # still beats a machine translation.
+    manual = [item for item in transcript_list if not item.is_generated]
+    return manual[0] if manual else transcript_list[0]
+
+
+def fetch_captions(video_id: str, preferred_language=None,
+                   answer_language=None) -> dict:
     api = YouTubeTranscriptApi()
     transcript_list = list(api.list(video_id))
 
     if not transcript_list:
         raise ValueError("No captions available for this video.")
 
-    selected = None
+    wanted = []
 
+    # 1. the video's own audio language, when YOUTUBE_API_KEY told us
     if preferred_language:
-        base = preferred_language.lower().split("-")[0]
-        matching = [
-            item for item in transcript_list
-            if item.language_code.lower().split("-")[0] == base
-        ]
-        if matching:
-            manual = [item for item in matching if not item.is_generated]
-            selected = manual[0] if manual else matching[0]
+        wanted.append(preferred_language.lower().split("-")[0])
 
-    if selected is None:
-        manual = [item for item in transcript_list if not item.is_generated]
-        selected = manual[0] if manual else transcript_list[0]
+    # 2. the language the visitor asked answers in
+    if answer_language in LANGUAGE_CAPTION_CODE:
+        wanted.append(LANGUAGE_CAPTION_CODE[answer_language])
+
+    # 3. the standing fallback order
+    wanted.extend(CAPTION_LANGUAGE_ORDER)
+
+    seen = set()
+    wanted = [c for c in wanted if not (c in seen or seen.add(c))]
+
+    selected = _pick_caption_track(transcript_list, wanted)
 
     fetched = selected.fetch()
 
@@ -515,8 +748,16 @@ def _shift_markers(text: str, offset: int, clip_length: int) -> str:
     )
 
 
-def _gemini_call(video_id: str, start=None, end=None, note="") -> str:
+def _gemini_call(video_id: str, start=None, end=None, note="", keys=None) -> str:
     """One Gemini request for the whole video, or for a start..end clip (seconds)."""
+    keys = keys or resolve_keys()
+    client = get_gemini_client(keys.gemini)
+
+    if client is None:
+        raise ValueError(
+            "Gemini API key missing. Open the API Keys tab and add your own key."
+        )
+
     video_url = f"https://www.youtube.com/watch?v={video_id}"
 
     config_kwargs = {"temperature": 0.2}
@@ -558,7 +799,7 @@ def _gemini_call(video_id: str, start=None, end=None, note="") -> str:
                 label = "" if start is None else f" [{int(start)}s-{int(end)}s]"
                 print(f"Asking Gemini ({model_name}){label} (try {attempt}/3)...")
 
-                response = gemini_client.models.generate_content(
+                response = client.models.generate_content(
                     model=model_name,
                     contents=contents,
                     config=types.GenerateContentConfig(**config_kwargs),
@@ -662,10 +903,13 @@ def plan_segments(duration_seconds: int) -> list:
     return segments
 
 
-def gemini_video_to_text(video_id: str, duration_seconds=None) -> str:
-    if gemini_client is None:
+def gemini_video_to_text(video_id: str, duration_seconds=None, keys=None) -> str:
+    keys = keys or resolve_keys()
+
+    if not keys.gemini:
         raise ValueError(
-            "YouTube ne captions nahi diye aur GEMINI_API_KEY set nahi hai."
+            "YouTube ne captions nahi diye aur Gemini API key nahi hai. "
+            "API Keys tab me apni Gemini key daalo."
         )
 
     if duration_seconds and duration_seconds > MAX_VIDEO_SECONDS:
@@ -676,7 +920,7 @@ def gemini_video_to_text(video_id: str, duration_seconds=None) -> str:
 
     # Short video (or unknown length): one request.
     if not duration_seconds or duration_seconds <= SEGMENT_SECONDS + 300:
-        text = _gemini_call(video_id)
+        text = _gemini_call(video_id, keys=keys)
 
         if len(text) < 200:
             raise ValueError("Gemini ko is video se kaafi content nahi mila.")
@@ -695,7 +939,7 @@ def gemini_video_to_text(video_id: str, duration_seconds=None) -> str:
         )
 
         note = SEGMENT_NOTE.format(index=index, total=len(segments))
-        text = _gemini_call(video_id, start, end, note)
+        text = _gemini_call(video_id, start, end, note, keys=keys)
         text = _shift_markers(text, start, end - start)
 
         if len(text) >= 50:
@@ -712,13 +956,16 @@ def gemini_video_to_text(video_id: str, duration_seconds=None) -> str:
     return combined
 
 
-def list_gemini_models() -> list:
+def list_gemini_models(keys=None) -> list:
     """Model names this API key can use for generateContent."""
-    if gemini_client is None:
-        raise ValueError("GEMINI_API_KEY set nahi hai.")
+    keys = keys or resolve_keys()
+    client = get_gemini_client(keys.gemini)
+
+    if client is None:
+        raise ValueError("Gemini API key nahi hai.")
 
     names = []
-    for model in gemini_client.models.list():
+    for model in client.models.list():
         actions = getattr(model, "supported_actions", None) or []
         if not actions or "generateContent" in actions:
             names.append((getattr(model, "name", "") or "").replace("models/", ""))
@@ -784,8 +1031,11 @@ def split_into_chunks(text: str, size=CHUNK_SIZE, overlap=CHUNK_OVERLAP) -> list
     return chunks
 
 
-def embed_texts(texts: list, task_type: str, retries: int = 3) -> np.ndarray:
-    if gemini_client is None:
+def embed_texts(texts: list, task_type: str, keys=None, retries: int = 3) -> np.ndarray:
+    keys = keys or resolve_keys()
+    client = get_gemini_client(keys.gemini)
+
+    if client is None:
         raise RuntimeError("Gemini client not configured.")
 
     vectors = []
@@ -796,7 +1046,7 @@ def embed_texts(texts: list, task_type: str, retries: int = 3) -> np.ndarray:
 
         for attempt in range(retries):
             try:
-                response = gemini_client.models.embed_content(
+                response = client.models.embed_content(
                     model=EMBED_MODEL,
                     contents=batch,
                     config=types.EmbedContentConfig(task_type=task_type),
@@ -831,26 +1081,146 @@ def _lexical_scores(query: str, chunks: list) -> np.ndarray:
     )
 
 
-def search_chunks(video_data: dict, query: str, k=TOP_K) -> list:
-    chunks = video_data["chunks"]
-    embeddings = video_data.get("embeddings")
+def _normalise(scores: np.ndarray) -> np.ndarray:
+    """Scale scores to 0..1 so two different scoring methods can be mixed."""
+    if scores.size == 0:
+        return scores
 
-    scores = None
+    low = float(scores.min())
+    high = float(scores.max())
+
+    if high - low < 1e-9:
+        return np.zeros_like(scores)
+
+    return (scores - low) / (high - low)
+
+
+class RetrievalParams:
+    """The knobs retrieval is tuned with.
+
+    Defaults come from the module constants, so the live app behaves exactly
+    as before. The eval harness overrides them to sweep combinations without
+    duplicating any of the scoring logic below.
+    """
+
+    __slots__ = ("semantic_weight", "lexical_weight", "score_floor",
+                 "min_semantic", "neighbour_radius", "expand_top_n",
+                 "max_chunks", "k")
+
+    def __init__(self, semantic_weight=None, lexical_weight=None,
+                 score_floor=None, min_semantic=None, neighbour_radius=None,
+                 expand_top_n=None, max_chunks=None, k=None):
+        self.semantic_weight = SEMANTIC_WEIGHT if semantic_weight is None else semantic_weight
+        self.lexical_weight = LEXICAL_WEIGHT if lexical_weight is None else lexical_weight
+        self.score_floor = SCORE_FLOOR if score_floor is None else score_floor
+        self.min_semantic = MIN_SEMANTIC_SCORE if min_semantic is None else min_semantic
+        self.neighbour_radius = NEIGHBOUR_RADIUS if neighbour_radius is None else neighbour_radius
+        self.expand_top_n = EXPAND_TOP_N if expand_top_n is None else expand_top_n
+        self.max_chunks = MAX_CONTEXT_CHUNKS if max_chunks is None else max_chunks
+        self.k = TOP_K if k is None else k
+
+    def __repr__(self):
+        return (f"RetrievalParams(sem={self.semantic_weight}, "
+                f"lex={self.lexical_weight}, floor={self.score_floor}, "
+                f"min_sem={self.min_semantic}, radius={self.neighbour_radius}, "
+                f"k={self.k})")
+
+
+DEFAULT_PARAMS = RetrievalParams()
+
+
+def combine_scores(semantic, lexical, params=None) -> np.ndarray:
+    """Blend the meaning-based and word-based scores into one ranking."""
+    params = params or DEFAULT_PARAMS
+
+    if semantic is None:
+        # No embeddings available: keyword matching is all we have.
+        return lexical
+
+    return (
+        params.semantic_weight * _normalise(semantic)
+        + params.lexical_weight * _normalise(lexical)
+    )
+
+
+def select_indices(scores, semantic, n_chunks, params=None) -> list:
+    """Pick which chunks to send, given a ranking.
+
+    Three rules, in order:
+      1. A relevance floor - weak matches are dropped rather than padded out
+         to k, so "the video does not cover this" stays answerable.
+      2. An absolute floor - if even the best match is barely related, send
+         one chunk only.
+      3. Neighbour expansion - the chunks either side of the strongest hits
+         are included, because explanations run across chunk boundaries.
+
+    Returns chunk indices in video order.
+    """
+    params = params or DEFAULT_PARAMS
+
+    if n_chunks == 0:
+        return []
+
+    ranked = [int(i) for i in np.argsort(-scores)[:params.k]]
+
+    if not ranked:
+        return []
+
+    best = float(scores[ranked[0]])
+    seeds = [i for i in ranked if float(scores[i]) >= best * params.score_floor]
+
+    if semantic is not None and float(semantic[ranked[0]]) < params.min_semantic:
+        seeds = ranked[:1]
+
+    if not seeds:
+        seeds = ranked[:1]
+
+    selected = set(seeds)
+
+    for index in seeds[:params.expand_top_n]:
+        low = index - params.neighbour_radius
+        high = index + params.neighbour_radius + 1
+        for near in range(low, high):
+            if 0 <= near < n_chunks:
+                selected.add(near)
+
+    # Keep the strongest chunks if expansion overshot the budget.
+    if len(selected) > params.max_chunks:
+        selected = set(
+            sorted(selected, key=lambda i: -float(scores[i]))[:params.max_chunks]
+        )
+
+    # Video order, so the retrieved parts read in sequence.
+    return sorted(selected)
+
+
+def search_chunks(video_data: dict, query: str, k=TOP_K, keys=None,
+                  params=None) -> list:
+    """Find the parts of the video that answer this question."""
+    chunks = video_data["chunks"]
+
+    if not chunks:
+        return []
+
+    params = params or (DEFAULT_PARAMS if k == TOP_K else RetrievalParams(k=k))
+
+    embeddings = video_data.get("embeddings")
+    lexical = _lexical_scores(query, chunks)
+    semantic = None
 
     if embeddings is not None:
         try:
-            query_vector = embed_texts([query], "RETRIEVAL_QUERY", retries=1)[0]
-            scores = embeddings @ query_vector
+            query_vector = embed_texts(
+                [query], "RETRIEVAL_QUERY", keys=keys, retries=1
+            )[0]
+            semantic = embeddings @ query_vector
         except Exception as exc:
             print("Embedding search failed, using keyword search:", repr(exc))
 
-    if scores is None:
-        scores = _lexical_scores(query, chunks)
+    scores = combine_scores(semantic, lexical, params)
+    picked = select_indices(scores, semantic, len(chunks), params)
 
-    top = np.argsort(-scores)[:k]
-
-    # Keep the video's natural order so explanations read in sequence.
-    return [chunks[i] for i in sorted(top.tolist())]
+    return [chunks[i] for i in picked]
 
 
 # =========================================================
@@ -884,6 +1254,9 @@ def _save_to_disk(video_id: str, data: dict):
                 "language": data["language"],
                 "notes": data["notes"],
                 "chunks": data["chunks"],
+                # Summaries are expensive (several Groq calls) and were being
+                # thrown away after every request. Cached per language.
+                "summaries": data.get("summaries", {}),
             }, file, ensure_ascii=False)
 
         if data.get("embeddings") is not None:
@@ -913,13 +1286,15 @@ def _load_from_disk(video_id: str):
             embeddings = None
 
         saved["embeddings"] = embeddings
+        saved.setdefault("summaries", {})
         return saved
     except Exception as exc:
         print("Could not read saved video data:", repr(exc))
         return None
 
 
-def build_index(video_id: str, info: dict, text: str, source: str, language: str) -> dict:
+def build_index(video_id: str, info: dict, text: str, source: str,
+                language: str, keys=None) -> dict:
     _stage(video_id, "Video ka searchable index ban raha hai...")
     chunks = split_into_chunks(text)
 
@@ -928,9 +1303,11 @@ def build_index(video_id: str, info: dict, text: str, source: str, language: str
 
     embeddings = None
 
-    if gemini_client is not None:
+    keys = keys or resolve_keys()
+
+    if keys.gemini:
         try:
-            embeddings = embed_texts(chunks, "RETRIEVAL_DOCUMENT")
+            embeddings = embed_texts(chunks, "RETRIEVAL_DOCUMENT", keys=keys)
         except Exception as exc:
             print("Embedding failed, keyword search will be used:", repr(exc))
 
@@ -941,6 +1318,7 @@ def build_index(video_id: str, info: dict, text: str, source: str, language: str
         "notes": text,
         "chunks": chunks,
         "embeddings": embeddings,
+        "summaries": {},
     }
 
     _save_to_disk(video_id, data)
@@ -955,7 +1333,8 @@ def build_index(video_id: str, info: dict, text: str, source: str, language: str
 # LOAD VIDEO (only the link is needed)
 # =========================================================
 
-def load_video(video_url: str) -> dict:
+def load_video(video_url: str, keys=None, answer_language=None) -> dict:
+    keys = keys or resolve_keys()
     video_id = extract_video_id(video_url)
 
     if video_id in VIDEO_CACHE:
@@ -977,7 +1356,11 @@ def load_video(video_url: str) -> dict:
 
     # Try 1: YouTube captions (usually blocked on cloud servers).
     try:
-        captions = fetch_captions(video_id, info.get("default_audio_language"))
+        captions = fetch_captions(
+            video_id,
+            info.get("default_audio_language"),
+            answer_language=answer_language,
+        )
         if len(captions["text"]) >= 200:
             text = captions["text"]
             language = captions["language"]
@@ -1000,13 +1383,15 @@ def load_video(video_url: str) -> dict:
     # Try 3: Gemini reads the video directly from the YouTube link.
     if text is None:
         _stage(video_id, "Gemini video dekh raha hai (lambi video me kuch minute lag sakte hain)...")
-        text = gemini_video_to_text(video_id, info.get("duration_seconds"))
+        text = gemini_video_to_text(
+            video_id, info.get("duration_seconds"), keys=keys
+        )
         source = "gemini"
 
-    return build_index(video_id, info, text, source, language)
+    return build_index(video_id, info, text, source, language, keys=keys)
 
 
-def ensure_loaded(video_id: str, video_url=None) -> dict:
+def ensure_loaded(video_id: str, video_url=None, keys=None) -> dict:
     """Return loaded video data; transparently reload after a server restart."""
     if video_id in VIDEO_CACHE:
         VIDEO_CACHE.move_to_end(video_id)
@@ -1018,7 +1403,7 @@ def ensure_loaded(video_id: str, video_url=None) -> dict:
         return saved
 
     if video_url and extract_video_id(video_url) == video_id:
-        return load_video(video_url)
+        return load_video(video_url, keys=keys)
 
     raise ValueError("Video is not loaded. Please load it again.")
 
@@ -1027,9 +1412,9 @@ def ensure_loaded(video_id: str, video_url=None) -> dict:
 # BACKGROUND LOADING (so no single request can time out)
 # =========================================================
 
-def _run_job(video_id: str, video_url: str):
+def _run_job(video_id: str, video_url: str, keys=None, answer_language=None):
     try:
-        load_video(video_url)
+        load_video(video_url, keys=keys, answer_language=answer_language)
         JOBS[video_id].update({"state": "done", "stage": "Ho gaya", "error": None})
     except ValueError as exc:
         JOBS[video_id].update({"state": "error", "error": str(exc)})
@@ -1051,12 +1436,13 @@ def needs_processing(video_id: str) -> bool:
     return _load_from_disk(video_id) is None
 
 
-def start_load_job(video_url: str) -> dict:
+def start_load_job(video_url: str, keys=None, answer_language=None) -> dict:
     """Start loading a video in the background (instant if already loaded)."""
+    keys = keys or resolve_keys()
     video_id = extract_video_id(video_url)  # raises ValueError for bad links
 
     if video_id in VIDEO_CACHE or _load_from_disk(video_id) is not None:
-        load_video(video_url)
+        load_video(video_url, keys=keys, answer_language=answer_language)
         return {"video_id": video_id}
 
     with _JOBS_LOCK:
@@ -1069,7 +1455,9 @@ def start_load_job(video_url: str) -> dict:
                 "error": None,
             }
             threading.Thread(
-                target=_run_job, args=(video_id, video_url), daemon=True
+                target=_run_job,
+                args=(video_id, video_url, keys, answer_language),
+                daemon=True,
             ).start()
 
     return {"video_id": video_id}
@@ -1170,49 +1558,195 @@ def _format_history(history) -> str:
     return "\n".join(lines)
 
 
+# =========================================================
+# WHOLE-VIDEO QUESTIONS
+# =========================================================
+# "What are the main themes?" cannot be answered by the chunks nearest the
+# question: every part of the video is equally relevant. Retrieval sent about
+# 14% of a video for these (eval/), so the model was summarising ~3% of a long
+# video without knowing it. These questions are routed to an evenly spaced
+# sample of the whole transcript instead.
+
+GLOBAL_QUESTION_PATTERNS = re.compile(
+    r"""
+      \b(summari[sz]e|summary|overview|recap|tl;?dr)\b
+    | \bmain\s+(theme|topic|point|idea|takeaway|lesson)
+    | \bkey\s+(theme|point|takeaway|lesson|message|idea)
+    | \boverall\b
+    | \bwhat\s+is\s+(this|the)\s+video\s+about
+    | \bwhat('?s|\s+is)\s+the\s+video\s+about
+    | \bwhole\s+video | \bentire\s+video
+    | \bstructure[d]?\s+(of|from)
+    | \bwhat\s+does\s+(the\s+)?(speaker|author|he|she|they)\s+want
+    | \bconclusion\s+of\s+(this|the)\s+video
+    | \bin\s+a\s+nutshell
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
+# How many evenly spaced chunks represent "the whole video". Enough to span
+# the arc; small enough to stay inside one Groq call.
+OVERVIEW_CHUNKS = 14
+
+
+def is_global_question(question: str) -> bool:
+    """True when a question is about the video as a whole."""
+    return bool(GLOBAL_QUESTION_PATTERNS.search(question or ""))
+
+
+def overview_indices(n_chunks: int, count: int = OVERVIEW_CHUNKS) -> list:
+    """Evenly spaced chunk indices covering start to end.
+
+    The first and last chunks are always included: openings state what the
+    video will cover and endings state the conclusion, and both matter
+    disproportionately for an overview.
+    """
+    if n_chunks <= 0:
+        return []
+
+    if n_chunks <= count:
+        return list(range(n_chunks))
+
+    step = (n_chunks - 1) / (count - 1)
+    picked = {int(round(i * step)) for i in range(count)}
+    picked.add(0)
+    picked.add(n_chunks - 1)
+
+    return sorted(picked)
+
+
+# Fewer raw excerpts are needed when the summary is there too.
+OVERVIEW_CHUNKS_WITH_SUMMARY = 8
+
+OVERVIEW_NOTE = (
+    "[These excerpts are sampled evenly across the WHOLE video, from "
+    "beginning to end, because the question is about the video overall. "
+    "They are not consecutive; gaps between them are parts not shown.]"
+)
+
+OVERVIEW_NOTE_WITH_SUMMARY = (
+    "[The question is about the video as a whole. You are given a SUMMARY "
+    "written from the entire transcript, followed by excerpts sampled evenly "
+    "across the video. Use the summary for the overall shape and the excerpts "
+    "for the speaker's own wording. Keep the [MM:SS] times that appear in "
+    "either, and never invent one. If the question asks for a summary, give "
+    "the structured summary with its time markers.]"
+)
+
+
+# A follow-up like "explain that again" carries no searchable content on its
+# own, so the previous question is prepended before embedding. Length is a
+# crude proxy for "this is a follow-up" - see eval/ for how well it works.
+FOLLOWUP_MAX_CHARS = 50
+
+
+def build_search_query(question: str, history=None) -> str:
+    """The text actually embedded for retrieval, which may differ from the
+    question the user typed."""
+    if history and len(question) < FOLLOWUP_MAX_CHARS:
+        previous = [h for h in history if h.get("role") == "user"]
+        if previous:
+            return f"{previous[-1].get('content', '')} {question}".strip()
+
+    return question
+
+
+def _overview_context(video_id, data, language, keys):
+    """Build context for a question about the video as a whole.
+
+    The cached summary is used when one exists because it was written from
+    the ENTIRE transcript and already carries timestamps - far better than
+    anything retrieval can assemble. Evenly spaced raw excerpts go with it
+    so the model can still quote the video's own words.
+
+    Generating the summary here is acceptable because it is cached
+    afterwards; the cost is paid once per video and language.
+    """
+    chunks = data["chunks"]
+    summary = None
+
+    try:
+        summary = generate_summary(video_id, language, keys=keys)
+    except Exception as exc:
+        # A rate limit or an empty summary must not break the answer.
+        print("Overview: summary unavailable, using sampled chunks:", repr(exc))
+
+    count = OVERVIEW_CHUNKS_WITH_SUMMARY if summary else OVERVIEW_CHUNKS
+    parts = [chunks[i] for i in overview_indices(len(chunks), count)]
+
+    if summary:
+        parts.insert(
+            0,
+            "SUMMARY OF THE WHOLE VIDEO (written from the full transcript):\n"
+            + summary,
+        )
+        return parts, OVERVIEW_NOTE_WITH_SUMMARY + "\n\n"
+
+    return parts, OVERVIEW_NOTE + "\n\n"
+
+
 def ask_question(video_id: str, question: str, language="English",
-                 video_url=None, history=None) -> str:
+                 video_url=None, history=None, keys=None) -> str:
+    keys = keys or resolve_keys()
     language = validate_language(language)
 
     if not question or not question.strip():
         raise ValueError("Question cannot be empty.")
 
     question = question.strip()
-    data = ensure_loaded(video_id, video_url)
+    data = ensure_loaded(video_id, video_url, keys=keys)
 
-    # Short follow-ups ("explain more") retrieve better with the previous question.
-    search_query = question
-    if history and len(question) < 50:
-        previous = [h for h in history if h.get("role") == "user"]
-        if previous:
-            search_query = f"{previous[-1].get('content', '')} {question}"
+    chunks = data["chunks"]
 
-    relevant = search_chunks(data, search_query, k=TOP_K)
+    if is_global_question(question):
+        relevant, note = _overview_context(video_id, data, language, keys)
+        print(f"Whole-video question: {len(relevant)} context parts "
+              f"from {len(chunks)} chunks.")
+    else:
+        search_query = build_search_query(question, history)
+        relevant = search_chunks(data, search_query, k=TOP_K, keys=keys)
+        note = ""
 
     if not relevant:
         raise ValueError("No relevant video content found.")
 
-    context = "\n\n---\n\n".join(relevant)
+    context = note + "\n\n---\n\n".join(relevant)
 
-    chain = CHAT_PROMPT | llm | StrOutputParser()
-
-    return chain.invoke({
+    payload = {
         "title": data["video"].get("title", "YouTube Video"),
         "language": language,
         "history": _format_history(history),
         "context": context,
         "question": question,
-    })
+    }
+
+    # Paced like the summary calls: a question asked while a summary is
+    # running should wait its turn rather than come back as a 429.
+    chain = CHAT_PROMPT | get_llm(keys.groq, CHAT_TOKENS)
+    message = invoke_summary_with_retry(
+        chain, payload,
+        budget_tokens=_estimate_tokens(payload, CHAT_TOKENS),
+    )
+
+    return (getattr(message, "content", "") or "").strip()
 
 
 # =========================================================
 # SUMMARY
 # =========================================================
 
-def generate_summary(video_id: str, language="English", video_url=None) -> str:
+def generate_summary(video_id: str, language="English", video_url=None,
+                     keys=None) -> str:
+    keys = keys or resolve_keys()
     language = validate_language(language)
 
-    data = ensure_loaded(video_id, video_url)
+    data = ensure_loaded(video_id, video_url, keys=keys)
+
+    cached = (data.get("summaries") or {}).get(language)
+    if cached:
+        print(f"Summary for {video_id} ({language}) served from cache.")
+        return cached
+
     combined = (data.get("notes") or "").strip()
 
     if not combined:
@@ -1225,8 +1759,11 @@ def generate_summary(video_id: str, language="English", video_url=None) -> str:
     Keep technical terms in their original form where appropriate.
     """
 
-    chunk_size = 4000
+    chunk_size = SUMMARY_PIECE_CHARS
     pieces = [combined[i:i + chunk_size] for i in range(0, len(combined), chunk_size)]
+
+    if len(pieces) > 1:
+        print(f"Summary: {len(combined)} chars -> {len(pieces)} section(s) + 1 merge call.")
 
     if len(pieces) == 1:
         source_content = pieces[0]
@@ -1247,14 +1784,18 @@ SOURCE SECTION:
 {content}
 """)
 
-        chunk_chain = chunk_prompt | summary_llm | StrOutputParser()
+        # No StrOutputParser here: the raw message carries Groq's token
+        # usage, which the budget needs in order to pace the next call.
+        chunk_chain = chunk_prompt | get_llm(keys.groq, SUMMARY_MAP_TOKENS)
 
         notes_list = []
         for index, piece in enumerate(pieces, start=1):
-            notes = invoke_summary_with_retry(chunk_chain, {
-                "content": piece,
-                "language": language,
-            })
+            payload = {"content": piece, "language": language}
+            message = invoke_summary_with_retry(
+                chunk_chain, payload,
+                budget_tokens=_estimate_tokens(payload, SUMMARY_MAP_TOKENS),
+            )
+            notes = (getattr(message, "content", "") or "").strip()
             notes_list.append(f"VIDEO SECTION {index} NOTES:\n{notes}")
 
         source_content = "\n\n".join(notes_list)
@@ -1310,16 +1851,81 @@ VIDEO NOTES / SOURCE:
         "language_instruction": language_instruction,
     }
 
-    final_chain = final_prompt | summary_llm | StrOutputParser()
-    summary = (invoke_summary_with_retry(final_chain, payload) or "").strip()
+    final_chain = final_prompt | get_llm(keys.groq, SUMMARY_TOKENS)
+    message = invoke_summary_with_retry(
+        final_chain, payload,
+        budget_tokens=_estimate_tokens(payload, SUMMARY_TOKENS),
+    )
+    summary = (getattr(message, "content", "") or "").strip()
 
     if not summary:
         # Empty answer = token budget used up by thinking. Retry with more room.
         print("Summary came back empty, retrying with a bigger token limit...")
-        big_chain = final_prompt | summary_llm_big | StrOutputParser()
-        summary = (invoke_summary_with_retry(big_chain, payload) or "").strip()
+        big_chain = final_prompt | get_llm(keys.groq, SUMMARY_TOKENS_BIG)
+        message = invoke_summary_with_retry(
+            big_chain, payload,
+            budget_tokens=_estimate_tokens(payload, SUMMARY_TOKENS_BIG),
+        )
+        summary = (getattr(message, "content", "") or "").strip()
 
     if not summary:
         raise ValueError("Summary nahi ban payi. Thodi der baad dobara try karo.")
 
+    data.setdefault("summaries", {})[language] = summary
+    _save_to_disk(video_id, data)
+
     return summary
+
+# =========================================================
+# KEY VALIDATION (for the "API Keys" tab)
+# =========================================================
+
+def _short_error(exc) -> str:
+    """A short, safe message for the UI. Never echoes the key itself."""
+    text = str(exc).strip() or exc.__class__.__name__
+    lowered = text.lower()
+
+    if "401" in text or "unauthor" in lowered or "api_key_invalid" in lowered \
+            or "invalid api key" in lowered or "api key not valid" in lowered:
+        return "Key galat hai (invalid API key)."
+
+    if "403" in text or "permission" in lowered:
+        return "Is key ko permission nahi hai."
+
+    if "429" in text or "quota" in lowered or "rate" in lowered:
+        return "Key sahi hai, par abhi quota/rate limit poora ho gaya hai."
+
+    return text[:200]
+
+
+def validate_keys(groq_key=None, gemini_key=None) -> dict:
+    """Check each supplied key with one cheap live call.
+
+    Returns a per-key result. Keys that were not supplied are reported as
+    "skipped" rather than failed.
+    """
+    result = {}
+
+    if groq_key:
+        try:
+            # A reply that comes back at all means the key authenticated.
+            # The text itself can be empty: this model "thinks" first and a
+            # small token budget leaves nothing for visible output.
+            get_llm(groq_key, max_tokens=64).invoke("Reply with: ok")
+            result["groq"] = {"valid": True, "error": None}
+        except Exception as exc:
+            result["groq"] = {"valid": False, "error": _short_error(exc)}
+    else:
+        result["groq"] = {"valid": False, "error": None, "skipped": True}
+
+    if gemini_key:
+        try:
+            client = get_gemini_client(gemini_key)
+            next(iter(client.models.list()), None)  # cheapest authenticated call
+            result["gemini"] = {"valid": True, "error": None}
+        except Exception as exc:
+            result["gemini"] = {"valid": False, "error": _short_error(exc)}
+    else:
+        result["gemini"] = {"valid": False, "error": None, "skipped": True}
+
+    return result

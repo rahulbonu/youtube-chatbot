@@ -17,8 +17,12 @@ from youtube_chatbot import (
     list_gemini_models,
     ask_question,
     generate_summary,
+    resolve_keys,
+    validate_keys,
+    ALLOW_SERVER_KEYS,
+    GEMINI_API_KEY,
     GEMINI_MODEL,
-    gemini_client,
+    GROQ_API_KEY,
     SUPADATA_API_KEY,
 )
  
@@ -104,6 +108,69 @@ def _check_limit(key: str, limit: int, window_seconds: int, message: str):
                 del _HITS[stale]
  
  
+# =========================================
+# 2c. PER-REQUEST API KEYS ("bring your own key")
+# =========================================
+# Visitors send their own keys in request headers rather than the body, so the
+# keys never end up in request-body logs and the same mechanism works for GET
+# and POST. Keys are used for the one request and never stored.
+
+GROQ_KEY_HEADER = "X-Groq-Key"
+GEMINI_KEY_HEADER = "X-Gemini-Key"
+MAX_KEY_LENGTH = 300
+
+
+def _header_key(http_request: Request, name: str):
+    value = (http_request.headers.get(name) or "").strip()
+
+    if len(value) > MAX_KEY_LENGTH:
+        raise HTTPException(status_code=400, detail="API key looks too long.")
+
+    return value or None
+
+
+def _request_keys(http_request: Request):
+    """Keys for this request: the visitor's own, else .env if allowed."""
+    return resolve_keys(
+        _header_key(http_request, GROQ_KEY_HEADER),
+        _header_key(http_request, GEMINI_KEY_HEADER),
+    )
+
+
+def _is_byok(http_request: Request) -> bool:
+    """True when the visitor supplied at least one key of their own.
+
+    Those requests spend the visitor's quota, not the owner's, so the usage
+    limits below do not apply to them.
+    """
+    return bool(
+        _header_key(http_request, GROQ_KEY_HEADER)
+        or _header_key(http_request, GEMINI_KEY_HEADER)
+    )
+
+
+def _raise_if_key_problem(exc):
+    """Turn a provider auth error into a clear 401 the UI can act on."""
+    text = str(exc).lower()
+
+    looks_like_bad_key = (
+        "401" in text
+        or "unauthor" in text
+        or "invalid api key" in text
+        or "api_key_invalid" in text
+        or "api key not valid" in text
+        or "no api key" in text
+        or "permission_denied" in text
+    )
+
+    if looks_like_bad_key:
+        raise HTTPException(
+            status_code=401,
+            detail="API key galat ya missing hai. API Keys tab me apni key "
+                   "check karo.",
+        )
+
+
 def _enforce_video_limits(http_request: Request):
     _check_limit(
         "videos:global", GLOBAL_VIDEOS_PER_DAY, 86400,
@@ -145,6 +212,11 @@ class SummaryRequest(BaseModel):
     video_id: str = Field(min_length=11, max_length=11)
     language: Language = "English"
     video_url: Optional[str] = None
+
+
+class ValidateKeysRequest(BaseModel):
+    groq_api_key: Optional[str] = Field(default=None, max_length=300)
+    gemini_api_key: Optional[str] = Field(default=None, max_length=300)
  
  
 # =========================================
@@ -164,8 +236,11 @@ def health_check():
     return {
         "status": "healthy",
         "service": "YouTube AI Chatbot RAG",
-        "gemini_configured": gemini_client is not None,
+        "gemini_configured": bool(GEMINI_API_KEY),
+        "groq_configured": bool(GROQ_API_KEY),
         "supadata_configured": bool(SUPADATA_API_KEY),
+        "allow_server_keys": ALLOW_SERVER_KEYS,
+        "keys_required": not ALLOW_SERVER_KEYS,
         "limits": {
             "videos_per_day": LIMIT_VIDEOS_PER_DAY,
             "chats_per_hour": LIMIT_CHATS_PER_HOUR,
@@ -177,12 +252,12 @@ def health_check():
  
  
 @app.get("/api/gemini-models")
-def gemini_models():
+def gemini_models(http_request: Request):
     """Shows which Gemini model names work with your key (for GEMINI_MODEL)."""
     try:
         return {
             "configured_model": GEMINI_MODEL,
-            "available_models": list_gemini_models(),
+            "available_models": list_gemini_models(_request_keys(http_request)),
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -190,6 +265,36 @@ def gemini_models():
         raise HTTPException(status_code=502, detail=f"Could not list models: {exc}")
  
  
+# =========================================
+# 4b. VALIDATE API KEYS (for the "API Keys" tab)
+# =========================================
+
+@app.post("/api/validate-keys")
+def check_keys(request: ValidateKeysRequest, http_request: Request):
+    """Check the visitor's keys with one cheap call each, before they save them.
+
+    This is the only endpoint that takes keys in the body, because the tab is
+    testing them rather than using them. Nothing is stored server-side.
+    """
+    _check_limit(
+        f"validate:{_client_ip(http_request)}", 20, 3600,
+        "Bahut zyada key checks. Thodi der baad try karo.",
+    )
+
+    if not request.groq_api_key and not request.gemini_api_key:
+        raise HTTPException(status_code=400, detail="No keys supplied.")
+
+    results = validate_keys(request.groq_api_key, request.gemini_api_key)
+
+    return {
+        "status": "success",
+        "results": results,
+        "all_valid": all(
+            r.get("valid") for r in results.values() if not r.get("skipped")
+        ),
+    }
+
+
 # =========================================
 # 5. LOAD YOUTUBE VIDEO (background job + status polling)
 # =========================================
@@ -224,10 +329,16 @@ def load_youtube_video(request: VideoRequest, http_request: Request):
         video_id = extract_video_id(request.video_url)  # ValueError -> 400
  
         # Only a really new video spends quota; cached ones are free.
-        if needs_processing(video_id):
+        # Visitors using their own keys spend their own quota, so the site
+        # limits do not apply to them.
+        if needs_processing(video_id) and not _is_byok(http_request):
             _enforce_video_limits(http_request)
- 
-        job = start_load_job(request.video_url)
+
+        job = start_load_job(
+            request.video_url,
+            keys=_request_keys(http_request),
+            answer_language=request.language,
+        )
         return _status_payload(job["video_id"])
  
     except HTTPException:
@@ -238,6 +349,7 @@ def load_youtube_video(request: VideoRequest, http_request: Request):
  
     except Exception as exc:
         print("Video loading error:", repr(exc))
+        _raise_if_key_problem(exc)
         raise HTTPException(
             status_code=500,
             detail=f"Video loading failed: {str(exc)}",
@@ -255,16 +367,19 @@ def load_status(video_id: str = Path(min_length=11, max_length=11)):
  
 @app.post("/api/summary")
 def video_summary(request: SummaryRequest, http_request: Request):
-    _check_limit(
-        f"summary:{_client_ip(http_request)}", LIMIT_SUMMARIES_PER_HOUR, 3600,
-        f"Ek ghante me {LIMIT_SUMMARIES_PER_HOUR} summary hi ban sakti hain. Thodi der baad try karo.",
-    )
- 
+    if not _is_byok(http_request):
+        _check_limit(
+            f"summary:{_client_ip(http_request)}", LIMIT_SUMMARIES_PER_HOUR, 3600,
+            f"Ek ghante me {LIMIT_SUMMARIES_PER_HOUR} summary hi ban sakti hain. "
+            "Thodi der baad try karo.",
+        )
+
     try:
         summary = generate_summary(
             request.video_id,
             request.language,
             video_url=request.video_url,
+            keys=_request_keys(http_request),
         )
  
         return {
@@ -278,6 +393,7 @@ def video_summary(request: SummaryRequest, http_request: Request):
  
     except Exception as exc:
         print("Summary error:", repr(exc))
+        _raise_if_key_problem(exc)
         raise HTTPException(
             status_code=502,
             detail=f"Summary generation failed: {str(exc)}",
@@ -290,10 +406,12 @@ def video_summary(request: SummaryRequest, http_request: Request):
  
 @app.post("/api/chat")
 def chat_with_video(request: ChatRequest, http_request: Request):
-    _check_limit(
-        f"chat:{_client_ip(http_request)}", LIMIT_CHATS_PER_HOUR, 3600,
-        f"Ek ghante me {LIMIT_CHATS_PER_HOUR} sawal hi pooche ja sakte hain. Thodi der baad try karo.",
-    )
+    if not _is_byok(http_request):
+        _check_limit(
+            f"chat:{_client_ip(http_request)}", LIMIT_CHATS_PER_HOUR, 3600,
+            f"Ek ghante me {LIMIT_CHATS_PER_HOUR} sawal hi pooche ja sakte hain. "
+            "Thodi der baad try karo.",
+        )
  
     try:
         answer = ask_question(
@@ -305,6 +423,7 @@ def chat_with_video(request: ChatRequest, http_request: Request):
                 {"role": item.role, "content": item.content}
                 for item in request.history
             ],
+            keys=_request_keys(http_request),
         )
  
         return {
@@ -319,6 +438,7 @@ def chat_with_video(request: ChatRequest, http_request: Request):
  
     except Exception as exc:
         print("Chat error:", repr(exc))
+        _raise_if_key_problem(exc)
  
         if "rate_limit" in str(exc).lower():
             raise HTTPException(

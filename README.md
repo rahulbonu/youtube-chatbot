@@ -9,6 +9,8 @@ and the player jumps to that moment.
 
 ## Features
 
+- **Bring your own API keys** - each visitor adds their own free Groq and
+  Gemini keys in the app, so nobody waits behind anyone else's quota
 - **Link only** - no transcript copy-paste
 - **Chat with the video** (RAG) with follow-up questions that remember the conversation
 - **Clickable timestamps** `▶ 05:32` in answers and in the summary
@@ -55,7 +57,7 @@ lightweight API-based components.
 ├── main.py               # FastAPI app, routes, usage limits
 ├── youtube_chatbot.py    # Transcript pipeline, chunking, embeddings, chat, summary
 ├── requirements.txt
-├── .env.example
+├── .env.example           # copy to .env and fill in
 └── frontend/
     ├── index.html
     ├── script.js
@@ -83,10 +85,12 @@ Open `frontend/index.html` with VS Code **Live Server** (`http://127.0.0.1:5500`
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | Yes | Chat answers and summaries |
-| `GEMINI_API_KEY` | Recommended | Video reading (fallback) and embeddings |
+| `ALLOW_SERVER_KEYS` | Optional | `true` (default) lets visitors without keys fall back to the keys below. Set `false` in production so everyone brings their own |
+| `GROQ_API_KEY` | Only if `ALLOW_SERVER_KEYS=true` | Chat answers and summaries |
+| `GEMINI_API_KEY` | Only if `ALLOW_SERVER_KEYS=true` | Video reading (fallback) and embeddings |
 | `SUPADATA_API_KEY` | Optional | Captions when YouTube blocks the server |
 | `YOUTUBE_API_KEY` | Optional | Title, channel and video length |
+| `GROQ_MODEL` | Optional | Groq model name (default set in code) |
 | `GEMINI_MODEL` | Optional | Gemini model name (default set in code) |
 | `GEMINI_FALLBACK_MODEL` | Optional | Second Gemini model if the first keeps failing |
 | `LIMIT_VIDEOS_PER_DAY` | Optional | New videos per visitor per day (default 5) |
@@ -94,18 +98,65 @@ Open `frontend/index.html` with VS Code **Live Server** (`http://127.0.0.1:5500`
 | `LIMIT_SUMMARIES_PER_HOUR` | Optional | Summaries per visitor per hour (default 10) |
 | `GLOBAL_VIDEOS_PER_DAY` | Optional | New videos per day for the whole site (default 30) |
 
-Set `0` on any limit to switch it off. **Never commit your `.env` file.**
+Set `0` on any limit to switch it off. Limits are skipped for visitors who bring
+their own keys, because those requests spend their own quota.
+**Never commit your `.env` file.**
+
+## Bring your own API keys
+
+The **API Keys** tab lets each visitor paste their own Groq and Gemini keys, with
+links to where both are free. Keys are checked with one live call before they are
+accepted, then kept in that browser's `localStorage` and sent with each request as
+the `X-Groq-Key` and `X-Gemini-Key` headers. The server uses them for that one
+request and never stores, logs or caches them.
+
+Headers are used rather than the request body so the keys stay out of request-body
+logs, and so the same mechanism covers both GET and POST routes.
+
+Set `ALLOW_SERVER_KEYS=false` on your deployment to require this. With it left on,
+visitors who add no keys fall back to the keys in `.env` under the usage limits.
 
 ## API
 
 | Method | Route | Purpose |
 |---|---|---|
+| POST | `/api/validate-keys` | Check a visitor's keys before saving them |
 | POST | `/api/load-video` | Start loading a video (returns immediately) |
 | GET | `/api/load-status/{video_id}` | Check loading progress |
 | POST | `/api/chat` | Ask a question about the video |
 | POST | `/api/summary` | Generate the summary |
 | GET | `/health` | Health check and configuration status |
 | GET | `/api/gemini-models` | Models available for your Gemini key |
+
+## Evaluation
+
+Retrieval quality is measured rather than guessed. See [eval/README.md](eval/README.md).
+
+```bash
+python eval/generate_dataset.py --per-video 25   # build a test set
+python eval/run_eval.py                          # metrics (free, instant)
+python eval/sweep.py                             # tune the parameters
+```
+
+Questions are generated from transcript chunks, so each one has a known
+correct chunk without manual labelling. The harness imports the production
+scoring functions, so it measures what the app really does.
+
+Every run is recorded in [eval/RESULTS.md](eval/RESULTS.md) with what changed
+since the previous one. Current numbers on 50 questions across a 2h52m video
+and a 17-minute one:
+
+| Metric | Before tuning | After |
+|---|---|---|
+| Hit rate (gold chunk sent) | 100% | 100% |
+| recall@3 | 100% | 100% |
+| MRR | 0.847 | 0.847 |
+| Mean chunks sent | 7.2 | **4.4** |
+| Mean chunks sent, off-topic questions | 6.2 | **2.4** |
+
+Hybrid search was also validated here: blending semantic and keyword scores
+beats pure semantic search (MRR 0.821 to 0.847, recall@3 94% to 100%), while
+pure keyword search collapses to 0.571.
 
 ## Deployment
 

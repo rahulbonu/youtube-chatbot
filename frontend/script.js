@@ -18,12 +18,15 @@ const CONFIG = {
         loadVideo: "/api/load-video",
         loadStatus: "/api/load-status/",
         summary: "/api/summary",
-        chat: "/api/chat"
+        chat: "/api/chat",
+        validateKeys: "/api/validate-keys"
     },
 
     REQUEST_TIMEOUT: 300000,
     HISTORY_KEY: "ytchat_history",
     THEME_KEY: "ytchat_theme",
+    GROQ_KEY: "ytchat_groq_key",
+    GEMINI_KEY: "ytchat_gemini_key",
     HISTORY_LIMIT: 20
 };
 
@@ -119,6 +122,61 @@ function showFieldError(message) {
 
 
 /* =========================================
+   3b. API KEYS (stored in this browser only)
+========================================= */
+/* The app has no keys of its own: each visitor brings their own Groq and
+   Gemini keys. They are kept in localStorage and sent as request headers,
+   so the backend can call those services on the visitor's behalf without
+   ever storing the keys itself. */
+
+function getStoredKeys() {
+    try {
+        return {
+            groq: localStorage.getItem(CONFIG.GROQ_KEY) || "",
+            gemini: localStorage.getItem(CONFIG.GEMINI_KEY) || ""
+        };
+    } catch {
+        return { groq: "", gemini: "" };
+    }
+}
+
+function storeKeys(groq, gemini) {
+    try {
+        if (groq) {
+            localStorage.setItem(CONFIG.GROQ_KEY, groq);
+        } else {
+            localStorage.removeItem(CONFIG.GROQ_KEY);
+        }
+
+        if (gemini) {
+            localStorage.setItem(CONFIG.GEMINI_KEY, gemini);
+        } else {
+            localStorage.removeItem(CONFIG.GEMINI_KEY);
+        }
+
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function hasAnyKey() {
+    const keys = getStoredKeys();
+    return Boolean(keys.groq || keys.gemini);
+}
+
+function keyHeaders() {
+    const keys = getStoredKeys();
+    const headers = {};
+
+    if (keys.groq) headers["X-Groq-Key"] = keys.groq;
+    if (keys.gemini) headers["X-Gemini-Key"] = keys.gemini;
+
+    return headers;
+}
+
+
+/* =========================================
    4. API FETCH FUNCTION
 ========================================= */
 
@@ -129,11 +187,15 @@ async function apiFetch(path, options = {}) {
     const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT);
 
     try {
+        const headers = keyHeaders();
+
+        if (body !== undefined) {
+            headers["Content-Type"] = "application/json";
+        }
+
         const response = await fetch(CONFIG.API_BASE_URL + path, {
             method,
-            headers: body !== undefined
-                ? { "Content-Type": "application/json" }
-                : undefined,
+            headers,
             body: body !== undefined ? JSON.stringify(body) : undefined,
             signal: controller.signal
         });
@@ -200,6 +262,149 @@ function setView(name) {
     if (name === "history") {
         renderHistory();
     }
+
+    if (name === "keys") {
+        fillKeyInputs();
+    }
+}
+
+
+/* =========================================
+   5b. API KEYS TAB
+========================================= */
+
+function fillKeyInputs() {
+    const keys = getStoredKeys();
+    const groqInput = $("groqKeyInput");
+    const geminiInput = $("geminiKeyInput");
+
+    if (groqInput) groqInput.value = keys.groq;
+    if (geminiInput) geminiInput.value = keys.gemini;
+
+    setKeyStatus("groqKeyStatus", keys.groq ? "Saved in this browser." : "");
+    setKeyStatus("geminiKeyStatus", keys.gemini ? "Saved in this browser." : "");
+}
+
+function setKeyStatus(id, message, kind = "") {
+    const element = $(id);
+    if (!element) return;
+
+    element.textContent = message;
+    element.className = `key-status${kind ? " " + kind : ""}`;
+}
+
+function updateKeyBanner() {
+    const banner = $("keyBanner");
+    if (banner) banner.hidden = hasAnyKey();
+}
+
+async function handleSaveKeys() {
+    const groq = ($("groqKeyInput")?.value || "").trim();
+    const gemini = ($("geminiKeyInput")?.value || "").trim();
+    const button = $("saveKeysBtn");
+    const result = $("keyResult");
+
+    setKeyStatus("groqKeyStatus", "");
+    setKeyStatus("geminiKeyStatus", "");
+
+    if (!groq && !gemini) {
+        if (result) {
+            result.textContent = "Enter at least one key first.";
+            result.className = "key-result error";
+        }
+        return;
+    }
+
+    if (button) {
+        button.disabled = true;
+        button.textContent = "Testing...";
+    }
+
+    if (result) {
+        result.textContent = "Checking your keys with Groq and Gemini...";
+        result.className = "key-result";
+    }
+
+    try {
+        const data = await apiFetch(CONFIG.ENDPOINTS.validateKeys, {
+            method: "POST",
+            body: { groq_api_key: groq || null, gemini_api_key: gemini || null }
+        });
+
+        const results = data.results || {};
+        const groqResult = results.groq || {};
+        const geminiResult = results.gemini || {};
+
+        // Save only the keys that actually work, so a typo in one does not
+        // wipe out a good key already saved for the other service.
+        const keys = getStoredKeys();
+        const groqToSave = groqResult.valid ? groq : keys.groq;
+        const geminiToSave = geminiResult.valid ? gemini : keys.gemini;
+
+        storeKeys(groqToSave, geminiToSave);
+
+        describeKeyResult("groqKeyStatus", groqResult, Boolean(groq));
+        describeKeyResult("geminiKeyStatus", geminiResult, Boolean(gemini));
+
+        const failed =
+            (groq && !groqResult.valid) || (gemini && !geminiResult.valid);
+
+        if (result) {
+            result.textContent = failed
+                ? "Some keys did not work. Fix the ones marked below."
+                : "Keys saved. You can load a video now.";
+            result.className = `key-result ${failed ? "error" : "ok"}`;
+        }
+
+        if (!failed) toast("API keys saved.");
+
+    } catch (error) {
+        if (result) {
+            result.textContent = error.message || "Could not check the keys.";
+            result.className = "key-result error";
+        }
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = "Test & Save";
+        }
+        updateKeyBanner();
+    }
+}
+
+function describeKeyResult(statusId, result, wasSupplied) {
+    if (!wasSupplied) {
+        setKeyStatus(statusId, "");
+        return;
+    }
+
+    if (result.valid) {
+        setKeyStatus(statusId, "Working - saved in this browser.", "ok");
+    } else {
+        setKeyStatus(statusId, result.error || "This key did not work.", "error");
+    }
+}
+
+function handleClearKeys() {
+    storeKeys("", "");
+
+    const groqInput = $("groqKeyInput");
+    const geminiInput = $("geminiKeyInput");
+
+    if (groqInput) groqInput.value = "";
+    if (geminiInput) geminiInput.value = "";
+
+    setKeyStatus("groqKeyStatus", "");
+    setKeyStatus("geminiKeyStatus", "");
+
+    const result = $("keyResult");
+    if (result) {
+        result.textContent = "Keys removed from this browser.";
+        result.className = "key-result";
+    }
+
+    updateKeyBanner();
+    toast("API keys cleared.");
 }
 
 
@@ -962,6 +1167,23 @@ function init() {
         }
     });
 
+    // API keys tab
+    $("saveKeysBtn")?.addEventListener("click", handleSaveKeys);
+    $("clearKeysBtn")?.addEventListener("click", handleClearKeys);
+    $("keyBannerBtn")?.addEventListener("click", () => setView("keys"));
+
+    // Show/hide a key
+    document.querySelectorAll(".key-toggle").forEach(button => {
+        button.addEventListener("click", () => {
+            const input = $(button.dataset.target);
+            if (!input) return;
+
+            const hidden = input.type === "password";
+            input.type = hidden ? "text" : "password";
+            button.textContent = hidden ? "Hide" : "Show";
+        });
+    });
+
     // Video form
     $("videoForm")?.addEventListener("submit", handleLoad);
 
@@ -1006,10 +1228,19 @@ function init() {
         $("videoForm")?.requestSubmit();
     });
 
+    // Show the "add your keys" banner unless keys are already saved.
+    updateKeyBanner();
+
     // Backend health check (free Render server so raha ho to jagane ke liye)
     apiFetch(CONFIG.ENDPOINTS.health)
-        .then(() => {
+        .then(health => {
             console.log("FastAPI backend connected successfully.");
+
+            // When the server keeps no keys of its own, visitors must supply
+            // their own before anything will work.
+            if (health?.keys_required && !hasAnyKey()) {
+                setView("keys");
+            }
         })
         .catch(error => {
             console.error("Backend connection failed:", error);

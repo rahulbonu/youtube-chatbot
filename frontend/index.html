@@ -40,6 +40,10 @@
                 History
             </button>
 
+            <button class="nav-btn" data-view="keys" type="button">
+                API Keys
+            </button>
+
             <button class="nav-btn" data-view="about" type="button">
                 About
             </button>
@@ -63,6 +67,18 @@
 
         <!-- HOME SECTION -->
         <section id="view-home" class="view active">
+
+            <div class="card key-banner" id="keyBanner" hidden>
+                <p>
+                    <strong>Add your API keys to get started.</strong>
+                    This app runs on your own free Groq and Gemini keys, so
+                    your usage is never limited by anyone else's.
+                </p>
+                <button class="btn primary" id="keyBannerBtn" type="button">
+                    Add API keys
+                </button>
+            </div>
+
 
             <!-- VIDEO URL FORM -->
             <form id="videoForm" class="card load-card" novalidate>
@@ -268,6 +284,118 @@
 
 
         <!-- ABOUT SECTION -->
+        <section id="view-keys" class="view" hidden>
+
+            <div class="card keys-card">
+
+                <h2>Your API keys</h2>
+
+                <p class="muted">
+                    This app does not ship with keys of its own. You bring your
+                    own free keys, so you are never queued behind other users
+                    and nothing you ask is billed to anyone else. Keys are
+                    stored only in this browser and are sent straight to your
+                    own Groq and Gemini accounts.
+                </p>
+
+                <div class="key-field">
+                    <label for="groqKeyInput">
+                        Groq API key
+                        <span class="key-role">writes the answers and summaries</span>
+                    </label>
+
+                    <div class="key-input-row">
+                        <input
+                            type="password"
+                            id="groqKeyInput"
+                            class="key-input"
+                            placeholder="gsk_..."
+                            autocomplete="off"
+                            spellcheck="false">
+                        <button
+                            class="btn ghost small key-toggle"
+                            type="button"
+                            data-target="groqKeyInput"
+                            aria-label="Show or hide key">
+                            Show
+                        </button>
+                    </div>
+
+                    <p class="key-help">
+                        Free at
+                        <a href="https://console.groq.com/keys"
+                           target="_blank" rel="noopener noreferrer">
+                            console.groq.com/keys
+                        </a>
+                        &mdash; sign in, then <em>Create API Key</em>. Copy it
+                        straight away; Groq shows it only once.
+                    </p>
+
+                    <p class="key-status" id="groqKeyStatus"></p>
+                </div>
+
+                <div class="key-field">
+                    <label for="geminiKeyInput">
+                        Google Gemini API key
+                        <span class="key-role">finds the right part of the video</span>
+                    </label>
+
+                    <div class="key-input-row">
+                        <input
+                            type="password"
+                            id="geminiKeyInput"
+                            class="key-input"
+                            placeholder="AIza..."
+                            autocomplete="off"
+                            spellcheck="false">
+                        <button
+                            class="btn ghost small key-toggle"
+                            type="button"
+                            data-target="geminiKeyInput"
+                            aria-label="Show or hide key">
+                            Show
+                        </button>
+                    </div>
+
+                    <p class="key-help">
+                        Free at
+                        <a href="https://aistudio.google.com/apikey"
+                           target="_blank" rel="noopener noreferrer">
+                            aistudio.google.com/apikey
+                        </a>
+                        &mdash; sign in with a Google account, then
+                        <em>Create API key</em>. Also used to read videos that
+                        have no captions.
+                    </p>
+
+                    <p class="key-status" id="geminiKeyStatus"></p>
+                </div>
+
+                <div class="key-actions">
+                    <button class="btn primary" id="saveKeysBtn" type="button">
+                        Test &amp; Save
+                    </button>
+                    <button class="btn ghost" id="clearKeysBtn" type="button">
+                        Clear keys
+                    </button>
+                </div>
+
+                <p class="key-result" id="keyResult"></p>
+
+                <p class="muted key-note">
+                    <strong>Where your keys live.</strong> They are saved in
+                    this browser only and sent with each request so the server
+                    can call Groq and Gemini on your behalf. They are never
+                    written to the server, never logged, and never shared with
+                    other users. Clearing them removes them from this browser.
+                    On a shared or public computer, use <em>Clear keys</em>
+                    when you are finished.
+                </p>
+
+            </div>
+
+        </section>
+
         <section id="view-about" class="view" hidden>
 
             <div class="card about">

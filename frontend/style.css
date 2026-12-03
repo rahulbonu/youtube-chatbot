@@ -661,3 +661,132 @@ textarea:focus {
     }
 
 }
+
+/* =========================================
+   API KEYS TAB
+========================================= */
+
+.key-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 16px 20px;
+    margin-bottom: 18px;
+    border-left: 4px solid var(--accent);
+    background: var(--soft);
+}
+
+.key-banner p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    max-width: 70ch;
+}
+
+.keys-card {
+    padding: 24px;
+}
+
+.keys-card > .muted {
+    max-width: 70ch;
+    line-height: 1.6;
+}
+
+.key-field {
+    margin-top: 26px;
+}
+
+.key-field label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.key-role {
+    display: block;
+    font-weight: 400;
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 2px;
+}
+
+.key-input-row {
+    display: flex;
+    gap: 8px;
+}
+
+.key-input {
+    flex: 1;
+    min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: .3px;
+}
+
+.key-toggle {
+    flex: 0 0 auto;
+    min-width: 68px;
+}
+
+.key-help {
+    margin: 8px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.6;
+}
+
+.key-help a {
+    color: var(--accent);
+}
+
+.key-status {
+    margin: 6px 0 0;
+    font-size: 13px;
+    min-height: 18px;
+    color: var(--muted);
+}
+
+.key-status.ok,
+.key-result.ok {
+    color: #16a34a;
+}
+
+.key-status.error,
+.key-result.error {
+    color: var(--danger);
+}
+
+.key-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 28px;
+}
+
+.key-result {
+    margin: 14px 0 0;
+    font-size: 14px;
+    min-height: 20px;
+    color: var(--muted);
+}
+
+.key-note {
+    margin-top: 26px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 1.7;
+    max-width: 70ch;
+}
+
+@media (max-width: 560px) {
+    .key-banner {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .key-actions .btn {
+        flex: 1;
+    }
+}

@@ -97,7 +97,12 @@ def _oembed_info(video_id: str):
         with urlopen(request, timeout=10) as response:
             data = json.loads(response.read().decode("utf-8"))
         return data.get("title"), data.get("author_name")
-    except Exception:
+    except Exception as exc:
+        # Missing titles are survivable, so this stays non-fatal - but say
+        # why. Swallowing it silently once hid an SSL certificate failure
+        # that looked like "the title just doesn't load sometimes" and took
+        # far longer to find than it should have.
+        print(f"oEmbed title lookup failed for {video_id}: {exc!r}")
         return None, None
 
 

@@ -322,7 +322,8 @@ first version of this harness scored 100% on everything and was worthless.)
 | | Before tuning | After |
 |---|---|---|
 | Right passage reached the AI | 100% | 100% |
-| Irrelevant text on off-topic questions | 6.2 chunks | **2.9 chunks** |
+| Right passage ranked **first** | 70% | **78%** |
+| Irrelevant text on off-topic questions | 6.2 chunks | **3.0 chunks** |
 | Questions needing two separate passages | 30% | **80%** |
 | Whole-video questions reaching the whole video | 14% | **100%** |
 | Timestamps that were real, not invented | — | **32 / 32** |
@@ -336,6 +337,46 @@ settings and ranks them. It found the hand-picked values ranked **337th of
 quality. Details in [`eval/README.md`](eval/README.md), including a case where
 the sweep's top answer was *rejected* because the score it optimises couldn't
 see what the setting was actually for.
+
+### Reranking, and what it actually bought
+
+The first search pass is cheap and recall-oriented: it always got the right
+passage in front of the model, but ranked it **first** only 70% of the time.
+A second pass now re-scores just the top five candidates with sharper lexical
+evidence — BM25, which weights rare words above common ones and stops a long
+passage winning on length alone.
+
+| | Before | After |
+|---|---|---|
+| Right passage ranked first | 70% | **78%** |
+| MRR | 0.847 | **0.875** |
+| Right passage reached the model at all | 100% | 100% |
+| Right passage in the top 3 | 100% | 98% |
+| Irrelevant text on off-topic questions | 2.9 chunks | 3.0 chunks |
+
+**Two things this cost.** One question slipped from the top 3 to the top 5,
+and off-topic questions now carry a tenth of a chunk more noise. Both were
+judged worth 8 points of recall@1, because the passage still always reaches
+the model — only its position changed.
+
+**The first attempt made things worse**, and the eval caught it. Rewriting the
+shortlist as evenly spaced ranks preserved the ordering but destroyed the
+*spacing* between scores — which is what the relevance floor reads to decide
+how much context to send. Recall@3 fell to 94% and two-passage questions from
+80% to 60%. Writing the new scores back into the range the shortlist already
+occupied fixed it. That rule is now pinned down by a test.
+
+**One idea that did not pay off.** A bonus for question words appearing
+*adjacent* in a passage ("world cup" together, rather than "world" and "cup"
+scattered) measured identical at 0.0 and 0.5, and slightly worse at depth 5.
+It stays in the code, switched off, rather than being credited with a gain it
+did not produce.
+
+**How much to trust 8 points.** It is 4 questions out of 50. The direction is
+consistent across every setting tried — 12 of 18 configurations beat the
+baseline on recall@1, none of the winners lost hit rate — but a dataset this
+size cannot resolve a difference this small with confidence. It is evidence,
+not proof.
 
 ---
 
@@ -591,5 +632,5 @@ tolerable slowdown.
 
 ### Ideas not built yet
 
-Streaming answers · reranking search results · persistent storage for limits
-and history · PDF export · user accounts
+Streaming answers · persistent storage for limits and history · PDF export ·
+user accounts

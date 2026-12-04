@@ -102,10 +102,11 @@ def rank_and_select(video, question, qvec, params):
     Returns (ranked_indices_best_first, selected_indices, semantic_scores).
     """
     chunks = video["chunks"]
-    lexical = yc._lexical_scores(question, chunks)
     semantic = video["embeddings"] @ qvec if video["embeddings"] is not None else None
 
-    scores = yc.combine_scores(semantic, lexical, params)
+    # One shared ranking function, so the harness cannot measure something
+    # the live app does not do.
+    scores = yc.score_chunks(question, chunks, semantic, params)
     ranked = [int(i) for i in np.argsort(-scores)]
     selected = yc.select_indices(scores, semantic, len(chunks), params)
 
@@ -133,7 +134,8 @@ RESULTS_MD = os.path.join(EVAL_DIR, "RESULTS.md")
 
 PARAM_FIELDS = ("semantic_weight", "lexical_weight", "score_floor",
                 "min_semantic", "neighbour_radius", "expand_top_n",
-                "max_chunks", "k")
+                "max_chunks", "k", "rerank", "rerank_depth",
+                "rerank_weight", "phrase_weight")
 
 
 def params_dict(params) -> dict:

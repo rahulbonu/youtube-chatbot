@@ -168,7 +168,12 @@ def main():
                 f"Choose from: {', '.join(common.PARAM_FIELDS)}"
             )
 
-        overrides[name] = float(value) if "." in value else int(value)
+        value = value.strip()
+
+        if value.lower() in ("true", "false"):
+            overrides[name] = value.lower() == "true"
+        else:
+            overrides[name] = float(value) if "." in value else int(value)
 
     params = yc.RetrievalParams(**overrides) if overrides else yc.DEFAULT_PARAMS
     print(f"\nParameters: {params}")

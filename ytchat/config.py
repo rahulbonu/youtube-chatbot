@@ -133,3 +133,19 @@ MIN_SEMANTIC_SCORE = 0.65
 NEIGHBOUR_RADIUS = 1
 EXPAND_TOP_N = 1
 MAX_CONTEXT_CHUNKS = 10
+
+# Reranking: a second pass over the strongest candidates only.
+# The first pass is recall-oriented and reliably puts the right chunk in the
+# top few; this pass tries to put it first. See index.rerank_scores.
+RERANK = os.getenv("RERANK", "true").strip().lower() not in ("false", "0", "no", "off")
+# Depth 5 measured better than 8 or 12: reconsidering more candidates gave
+# the reranker room to promote a wrong one, and at depth 8+ with weight 0.5
+# the hit rate fell from 100% to 98%.
+RERANK_DEPTH = int(os.getenv("RERANK_DEPTH", "5"))
+RERANK_WEIGHT = float(os.getenv("RERANK_WEIGHT", "0.5"))  # 0 = ignore, 1 = replace
+
+# Off by default. The adjacent-word bonus is a reasonable idea that measured
+# flat on this dataset - identical scores at 0.0 and 0.5, and slightly worse
+# at depth 5 - so it stays available but unused rather than being credited
+# with a gain it did not produce.
+PHRASE_WEIGHT = float(os.getenv("PHRASE_WEIGHT", "0.0"))

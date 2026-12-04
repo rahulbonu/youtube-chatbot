@@ -36,7 +36,8 @@ from ytchat.chat import (                  # noqa: F401
     OVERVIEW_CHUNKS,
     OVERVIEW_CHUNKS_WITH_SUMMARY,
 )
-from ytchat.index import (                 # noqa: F401
+from ytchat.index import (
+    score_chunks,                 # noqa: F401
     embed_texts,
     _lexical_scores,
 )

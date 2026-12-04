@@ -138,6 +138,143 @@ def _lexical_scores(query: str, chunks: list) -> np.ndarray:
     )
 
 
+# Words that appear in almost every chunk carry no information about which
+# chunk answers a question, but the plain overlap score above counts them as
+# heavily as the topic word. BM25 below down-weights them by document
+# frequency; this list only skips the most common ones early.
+_STOPWORDS = frozenset("""
+a an the and or but if then than that this these those of in on at to for
+with from by about as is are was were be been being do does did doing have
+has had having it its he she they them his her their you your i we our us
+what which who whom when where why how can could should would will shall may
+might must not no nor so such only just also very more most some any each
+""".split())
+
+
+def _token_list(text: str) -> list:
+    """Tokens in order, keeping repeats, so term frequency is available."""
+    return [
+        t for t in re.split(r"[\s,.;:!?()\[\]\"'।|/\\-]+", (text or "").lower())
+        if len(t) > 1
+    ]
+
+
+def _bm25_scores(query: str, chunk_tokens: list, avg_len: float,
+                 doc_freq: dict, n_docs: int, k1=1.5, b=0.75) -> np.ndarray:
+    """Okapi BM25.
+
+    Three things the plain overlap score misses:
+
+      * rare words count for more than common ones (inverse document
+        frequency), so "chronotype" outweighs "the";
+      * repeating a term helps, with diminishing returns;
+      * a long chunk is not allowed to win just by containing more words.
+    """
+    terms = [t for t in dict.fromkeys(_token_list(query)) if t not in _STOPWORDS]
+
+    if not terms or n_docs == 0:
+        return np.zeros(len(chunk_tokens), dtype="float32")
+
+    scores = np.zeros(len(chunk_tokens), dtype="float32")
+
+    for term in terms:
+        df = doc_freq.get(term, 0)
+        if df == 0:
+            continue
+
+        idf = np.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+
+        for i, tokens in enumerate(chunk_tokens):
+            freq = tokens.count(term)
+            if not freq:
+                continue
+            length_norm = 1.0 - b + b * (len(tokens) / avg_len if avg_len else 1.0)
+            scores[i] += idf * (freq * (k1 + 1.0)) / (freq + k1 * length_norm)
+
+    return scores
+
+
+def _phrase_scores(query: str, chunk_tokens: list) -> np.ndarray:
+    """How many of the question's word pairs appear side by side.
+
+    "World Cup" as two adjacent words is far stronger evidence than "world"
+    and "cup" appearing separately, which is all the bag-of-words scores can
+    see.
+    """
+    q = [t for t in _token_list(query) if t not in _STOPWORDS]
+    pairs = list(zip(q, q[1:]))
+
+    if not pairs:
+        return np.zeros(len(chunk_tokens), dtype="float32")
+
+    scores = np.zeros(len(chunk_tokens), dtype="float32")
+
+    for i, tokens in enumerate(chunk_tokens):
+        adjacent = set(zip(tokens, tokens[1:]))
+        scores[i] = sum(1 for p in pairs if p in adjacent) / len(pairs)
+
+    return scores
+
+
+def rerank_scores(base: np.ndarray, query: str, chunks: list,
+                  params=None) -> np.ndarray:
+    """Re-score the strongest candidates with sharper lexical evidence.
+
+    The first pass is cheap and recall-oriented: it reliably gets the right
+    chunk into the top few, but not reliably into first place. This second
+    pass looks only at that shortlist, where the expensive signals are
+    affordable, and reorders it.
+
+    Nothing outside the shortlist moves, so this can improve the ordering at
+    the top without risking what the first pass already found.
+    """
+    params = params or DEFAULT_PARAMS
+
+    if not params.rerank or base.size == 0:
+        return base
+
+    depth = min(params.rerank_depth, base.size)
+    shortlist = [int(i) for i in np.argsort(-base)[:depth]]
+
+    tokens = [_token_list(chunks[i]) for i in shortlist]
+    lengths = [len(t) for t in tokens]
+    avg_len = float(sum(lengths)) / len(lengths) if lengths else 0.0
+
+    doc_freq = {}
+    for toks in tokens:
+        for term in set(toks):
+            doc_freq[term] = doc_freq.get(term, 0) + 1
+
+    bm25 = _bm25_scores(query, tokens, avg_len, doc_freq, len(tokens))
+    phrase = _phrase_scores(query, tokens)
+
+    evidence = _normalise(bm25) + params.phrase_weight * phrase
+    evidence = _normalise(evidence)
+
+    # Blend, keeping the first pass's opinion rather than replacing it.
+    local_base = _normalise(np.array([base[i] for i in shortlist], dtype="float32"))
+    blended = (1.0 - params.rerank_weight) * local_base + params.rerank_weight * evidence
+
+    out = base.astype("float32").copy()
+
+    # Write the new scores back into the range the shortlist already
+    # occupied. Rank order alone is not enough: select_indices keeps chunks
+    # scoring within score_floor of the best one, so the gaps between scores
+    # decide how much context is sent. Rewriting them as evenly spaced ranks
+    # destroys that, which measured as recall@3 100% -> 94% and
+    # two-passage questions 80% -> 60%.
+    local = np.array([base[i] for i in shortlist], dtype="float32")
+    low, high = float(local.min()), float(local.max())
+
+    if high - low < 1e-9:
+        return out
+
+    for pos, idx in enumerate(shortlist):
+        out[idx] = low + blended[pos] * (high - low)
+
+    return out
+
+
 def _normalise(scores: np.ndarray) -> np.ndarray:
     """Scale scores to 0..1 so two different scoring methods can be mixed."""
     if scores.size == 0:
@@ -162,11 +299,13 @@ class RetrievalParams:
 
     __slots__ = ("semantic_weight", "lexical_weight", "score_floor",
                  "min_semantic", "neighbour_radius", "expand_top_n",
-                 "max_chunks", "k")
+                 "max_chunks", "k", "rerank", "rerank_depth",
+                 "rerank_weight", "phrase_weight")
 
     def __init__(self, semantic_weight=None, lexical_weight=None,
                  score_floor=None, min_semantic=None, neighbour_radius=None,
-                 expand_top_n=None, max_chunks=None, k=None):
+                 expand_top_n=None, max_chunks=None, k=None, rerank=None,
+                 rerank_depth=None, rerank_weight=None, phrase_weight=None):
         self.semantic_weight = SEMANTIC_WEIGHT if semantic_weight is None else semantic_weight
         self.lexical_weight = LEXICAL_WEIGHT if lexical_weight is None else lexical_weight
         self.score_floor = SCORE_FLOOR if score_floor is None else score_floor
@@ -175,12 +314,18 @@ class RetrievalParams:
         self.expand_top_n = EXPAND_TOP_N if expand_top_n is None else expand_top_n
         self.max_chunks = MAX_CONTEXT_CHUNKS if max_chunks is None else max_chunks
         self.k = TOP_K if k is None else k
+        self.rerank = RERANK if rerank is None else rerank
+        self.rerank_depth = RERANK_DEPTH if rerank_depth is None else rerank_depth
+        self.rerank_weight = RERANK_WEIGHT if rerank_weight is None else rerank_weight
+        self.phrase_weight = PHRASE_WEIGHT if phrase_weight is None else phrase_weight
 
     def __repr__(self):
         return (f"RetrievalParams(sem={self.semantic_weight}, "
                 f"lex={self.lexical_weight}, floor={self.score_floor}, "
                 f"min_sem={self.min_semantic}, radius={self.neighbour_radius}, "
-                f"k={self.k})")
+                f"k={self.k}, rerank={self.rerank}"
+                + (f"/{self.rerank_depth}@{self.rerank_weight}" if self.rerank else "")
+                + ")")
 
 
 DEFAULT_PARAMS = RetrievalParams()
@@ -251,6 +396,18 @@ def select_indices(scores, semantic, n_chunks, params=None) -> list:
     return sorted(selected)
 
 
+def score_chunks(query: str, chunks: list, semantic, params=None) -> np.ndarray:
+    """The full ranking: blend, then rerank the shortlist.
+
+    Production and the eval harness both call this, so a change to ranking
+    cannot apply to one and not the other.
+    """
+    params = params or DEFAULT_PARAMS
+    lexical = _lexical_scores(query, chunks)
+    scores = combine_scores(semantic, lexical, params)
+    return rerank_scores(scores, query, chunks, params)
+
+
 def search_chunks(video_data: dict, query: str, k=TOP_K, keys=None,
                   params=None) -> list:
     """Find the parts of the video that answer this question."""
@@ -262,7 +419,6 @@ def search_chunks(video_data: dict, query: str, k=TOP_K, keys=None,
     params = params or (DEFAULT_PARAMS if k == TOP_K else RetrievalParams(k=k))
 
     embeddings = video_data.get("embeddings")
-    lexical = _lexical_scores(query, chunks)
     semantic = None
 
     if embeddings is not None:
@@ -274,7 +430,7 @@ def search_chunks(video_data: dict, query: str, k=TOP_K, keys=None,
         except Exception as exc:
             print("Embedding search failed, using keyword search:", repr(exc))
 
-    scores = combine_scores(semantic, lexical, params)
+    scores = score_chunks(query, chunks, semantic, params)
     picked = select_indices(scores, semantic, len(chunks), params)
 
     return [chunks[i] for i in picked]

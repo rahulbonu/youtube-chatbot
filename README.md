@@ -17,6 +17,11 @@ It asks for your own free Groq and Gemini keys on first use — the
 > to wake it up. It isn't broken — give it a minute. Everything after that
 > is fast until it goes back to sleep.
 
+![The app with a video loaded: player and details on the left, summary and chat on the right](docs/screenshots/app-video-and-chat.png)
+
+*A loaded video. Ask a question on the right; every answer cites the moment it
+came from, and clicking that time jumps the player there.*
+
 ---
 
 ## Contents
@@ -165,6 +170,13 @@ free quota runs out, and the demo is dead for everyone.
 
 This one asks each visitor for **their own free keys**, entered in the app's
 **API Keys** tab. Your usage is yours; nobody queues behind anyone else.
+
+![The API Keys tab, with a masked field for each key and a link to where to get it](docs/screenshots/app-api-keys.png)
+
+Each field says what that key is for, links to where it's issued free, and
+keeps the value masked. **Test & Save** checks both against the real services
+before storing anything, so a typo is caught immediately rather than surfacing
+as a confusing failure three minutes into loading a video.
 
 **How to get them (both free):**
 
@@ -420,6 +432,13 @@ folder and nothing breaks — the app just redoes the work.
 The frontend has **no framework and no build step**. Three hand-written files,
 about 2,000 lines. That's why you serve it with a plain file server rather than
 `npm run dev`: there's nothing to compile.
+
+![The app in dark mode: translucent panels over a drifting coloured backdrop](docs/screenshots/app-home-dark.png)
+
+Light and dark are the same stylesheet. Surfaces are translucent and blurred
+over a slowly drifting backdrop, so depth comes from light passing through
+layers rather than from borders and drop shadows — about 1,300 lines of CSS,
+no framework.
 
 ---
 

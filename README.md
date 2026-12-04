@@ -426,7 +426,20 @@ their own keys — they're spending their own quota, not yours.
 ## What the files do
 
 ```
-youtube_chatbot.py    the engine: transcripts, chunking, search, chat, summaries
+ytchat/               the engine, one module per concern
+  config.py           settings, read once from the environment
+  keys.py             per-request API keys and the clients built from them
+  budget.py           pacing Groq calls inside the free tier's token budget
+  helpers.py          link parsing, time formatting, video metadata
+  captions.py         transcripts that already exist (YouTube, then Supadata)
+  transcribe.py       Gemini watching the video, when no captions exist
+  index.py            chunking, embeddings, hybrid search
+  storage.py          the processed-video cache, in memory and on disk
+  loader.py           turning a link into a searchable video, in the background
+  chat.py             answering questions, including whole-video questions
+  summary.py          the timestamped summary, cached per language
+  keyvalid.py         checking a visitor's keys for the API Keys tab
+youtube_chatbot.py    a shim re-exporting ytchat, so older imports keep working
 main.py               the web layer: URLs, usage limits, API-key handling
 frontend/             the web page (plain HTML/CSS/JS, no framework, no build step)
 eval/                 the harness that measures retrieval quality on real videos

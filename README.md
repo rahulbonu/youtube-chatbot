@@ -59,6 +59,13 @@ plain language. Every answer tells you **when** it was said.
 - It tells you when the video *doesn't* answer your question, instead of
   making something up.
 
+![An answer citing three moments in the video, each a clickable timestamp, ending with a "See in the video" line](docs/screenshots/answer-timestamps.png)
+
+*"About which cricketer is the speaker speaking about?" — the answer cites
+`00:00`, `00:27` and `00:55`, each one clickable. Every time shown was checked
+against the transcript before being displayed, so the model cannot invent a
+moment that was never said.*
+
 ---
 
 ## How it works, in plain English

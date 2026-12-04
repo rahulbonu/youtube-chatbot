@@ -26,29 +26,16 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
 
 from .config import *
-
-
-# Background loading jobs: video_id -> {"state", "stage", "error"}
-JOBS = {}
-_JOBS_LOCK = threading.Lock()
+from .jobs import JOBS, _JOBS_LOCK, _stage
 from .keys import resolve_keys
 from .helpers import extract_video_id, validate_language, get_video_info
 from .captions import fetch_captions, fetch_supadata_transcript
 from .transcribe import gemini_video_to_text
 from .index import split_into_chunks, embed_texts, search_chunks
 from .storage import *
+from .storage import _load_from_disk, _remember
 
 
-# Background loading jobs: video_id -> {"state", "stage", "error"}
-JOBS = {}
-_JOBS_LOCK = threading.Lock()
-
-
-def _stage(video_id: str, message: str):
-    job = JOBS.get(video_id)
-    if job and job.get("state") == "processing":
-        job["stage"] = message
-    print(f"[{video_id}] {message}")
 
 
 # =========================================================

@@ -13,6 +13,7 @@ import re
 import numpy as np
 
 import common
+import groundedness
 import hard_cases
 import youtube_chatbot as yc
 
@@ -136,6 +137,10 @@ def check_timestamps(dataset, videos, vectors, params, limit=8):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--grounded", action="store_true",
+                        help="judge whether answers are supported by the "
+                             "retrieved text, and whether unanswerable "
+                             "questions are declined (uses Groq)")
     parser.add_argument("--answers", action="store_true",
                         help="also generate answers and check cited timestamps")
     parser.add_argument("--verbose", action="store_true")
@@ -199,6 +204,19 @@ def main():
         print("\nANSWER CHECK (timestamp validity)")
         timestamps = check_timestamps(dataset, videos, vectors, params)
 
+    grounded = refusals = None
+
+    if args.grounded:
+        print("\nGROUNDEDNESS  (is the answer supported by the context?)")
+        grounded = groundedness.check_groundedness(
+            dataset, videos, vectors, params
+        )
+
+        print("\nREFUSALS  (questions the video does not answer)")
+        refusals = groundedness.check_refusals(
+            dataset, videos, vectors, params
+        )
+
     if args.no_save:
         return
 
@@ -207,6 +225,8 @@ def main():
         "params": common.params_dict(params),
         "metrics": result,
         "timestamps": timestamps,
+        "grounded": grounded,
+        "refusals": refusals,
         "hard_cases": hard,
         "videos": dataset.get("videos", {}),
     })

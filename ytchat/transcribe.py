@@ -26,6 +26,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
 
 from .config import *
+from .jobs import _stage
 from .keys import Keys, resolve_keys, get_gemini_client
 from .helpers import format_timestamp
 

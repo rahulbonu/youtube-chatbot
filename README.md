@@ -1,5 +1,7 @@
 # YouTube Chatbot
 
+[![tests](https://github.com/rahulbonu/youtube-chatbot/actions/workflows/tests.yml/badge.svg)](https://github.com/rahulbonu/youtube-chatbot/actions/workflows/tests.yml)
+
 **Paste a YouTube link. Ask the video questions. Get answers with the exact
 moment each thing was said — click the time and the video jumps there.**
 
@@ -427,7 +429,8 @@ their own keys — they're spending their own quota, not yours.
 youtube_chatbot.py    the engine: transcripts, chunking, search, chat, summaries
 main.py               the web layer: URLs, usage limits, API-key handling
 frontend/             the web page (plain HTML/CSS/JS, no framework, no build step)
-eval/                 the test harness that measures retrieval quality
+eval/                 the harness that measures retrieval quality on real videos
+tests/                unit tests over the pure functions (pytest, no API keys)
 video_data/           cache of processed videos (created automatically, git-ignored)
 ```
 

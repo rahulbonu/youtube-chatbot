@@ -75,6 +75,58 @@ The timestamp check needs no judge model: the prompt forbids inventing times,
 so a regex over the answer compared against the retrieved context catches
 violations exactly.
 
+## Groundedness: does the answer follow from the context?
+
+Everything above stops at *"the right passage reached the model"*. It says
+nothing about what the model then did with it. A system can score 100% on
+retrieval and still answer from memory, contradict the passage, or confidently
+answer a question the video never addresses.
+
+```bash
+python eval/run_eval.py --grounded
+```
+
+Two measures, pulling in opposite directions:
+
+| Metric | On | Meaning |
+|---|---|---|
+| `grounded_rate` | answerable questions | every claim in the answer appears in the retrieved text |
+| `refusal_rate` | unanswerable questions | the model declined instead of inventing |
+
+Both are needed. A model that refuses everything scores perfectly on the
+second and uselessly on the first.
+
+### Check the judge before believing the judge
+
+This is an LLM grading an LLM, which is weak evidence unless the grader is
+itself tested. Run it alone against four cases with one right answer each:
+
+```bash
+python eval/groundedness.py
+```
+
+It exits non-zero if the judge gets any of them wrong, and says so plainly:
+*"Treat any groundedness figure from this run as unreliable."*
+
+That gate is not decoration. While building this the judge scored **1/4**, and
+two of the three failures were in the grading code rather than the model:
+
+- `max_tokens=10` for a one-word verdict returned an empty string every time,
+  because the model spends tokens reasoning before it emits content.
+- `SUPPORTED` is a substring of `UNSUPPORTED`, and matching without word
+  boundaries turned every negative verdict into its opposite. That one is the
+  dangerous kind: the resulting numbers look entirely plausible, and flatter
+  the system.
+
+### Who grades
+
+Gemini grades first and Groq is the fallback. Groq writes the answers, so a
+model marking its own homework is weak evidence — and Groq is the scarce
+resource, at 8,000 tokens a minute. Grading through it starved answering: the
+first real run graded 3 of 8 answers and 2 of 6 negatives, which is not a
+sample worth reporting. The run prints which judge was used, because the two
+are not interchangeable evidence.
+
 ## A caveat worth keeping
 
 `sweep.py` ranks by one number that trades hit rate against context size. That
